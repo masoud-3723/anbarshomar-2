@@ -690,7 +690,7 @@
     }
     $("entryList").innerHTML = list.map((e) => {
       const canEdit = !isCurrentClosed() && (canManage() || e.operator === profile.name);
-      return `<div class="entry"><div class="row"><strong>${fmt(e.qty_milli / 1000)}</strong><span>${esc(e.operator)} · ${fmtTime(e.updated_at || e.created_at)}${e.revision > 1 ? ` · ویرایش ${fmt(e.revision - 1)}` : ""}</span></div>${canEdit ? `<div class="entry-actions"><button type="button" class="plain" data-edit-id="${esc(e.id)}">اصلاح</button>${canManage() ? `<button type="button" class="plain" data-move-id="${esc(e.id)}">🔄 تغییر کالا</button><button type="button" class="plain danger" data-del-id="${esc(e.id)}">حذف</button>` : ""}</div>` : ""}<div id="edit-${esc(e.id)}"></div></div>`;
+      return `<div class="entry"><div class="row"><strong>${fmt(e.qty_milli / 1000)}</strong><span>${esc(e.operator)} · ${fmtTime(e.updated_at || e.created_at)}${e.revision > 1 ? ` · ویرایش ${fmt(e.revision - 1)}` : ""}</span></div>${canEdit ? `<div class="entry-actions"><button type="button" class="plain" data-edit-id="${esc(e.id)}">اصلاح</button><button type="button" class="plain" data-move-id="${esc(e.id)}">🔄 تغییر کالا</button><button type="button" class="plain danger" data-del-id="${esc(e.id)}">حذف</button></div>` : ""}<div id="edit-${esc(e.id)}"></div></div>`;
     }).join("");
 
     $("entryList").querySelectorAll("[data-edit-id]").forEach((b) => {
@@ -719,7 +719,7 @@
     if (!e) return;
     const box = $("edit-" + eid);
     if (!box) return;
-    box.innerHTML = `<label>تعداد اصلاح‌شده<input id="value-${eid}" inputmode="decimal" value="${e.qty_milli / 1000}"></label><div style="display:flex;gap:8px;margin-top:6px"><button type="button" id="correct-${eid}" class="primary" style="flex:1">ذخیرهٔ اصلاح</button>${canManage() ? `<button type="button" id="reassign-${eid}" style="flex:1">🔄 تغییر کالا</button>` : ""}</div>`;
+    box.innerHTML = `<label>تعداد اصلاح‌شده<input id="value-${eid}" inputmode="decimal" value="${e.qty_milli / 1000}"></label><div style="display:flex;gap:8px;margin-top:6px"><button type="button" id="correct-${eid}" class="primary" style="flex:1">ذخیرهٔ اصلاح</button><button type="button" id="reassign-${eid}" style="flex:1">🔄 تغییر کالا</button></div>`;
     $("correct-" + eid).onclick = guard(async () => {
       const m = qtyMilliFromInput($("value-" + eid).value);
       const now = new Date().toISOString();
@@ -770,7 +770,7 @@
         <div id="tagSharedTotal"></div>
         <div id="entryList"></div>
       </section>
-      ${canManage() && p.is_reference && !closed ? `<button type="button" id="deleteRefProduct" class="danger wide" style="margin-top:8px">🗑 حذف این کالا از لیست انبار</button>` : ""}
+      ${p.is_reference && !closed ? `<button type="button" id="deleteRefProduct" class="danger wide" style="margin-top:8px">🗑 حذف این کالا از لیست انبار</button>` : ""}
     `);
 
     if ($("saveCount")) $("saveCount").onclick = guard(() => saveCount(p));
