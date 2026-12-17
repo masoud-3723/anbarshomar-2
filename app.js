@@ -502,7 +502,7 @@
       btn.onclick = (e) => {
         if (e.target.closest("[data-wh-stats]")) return;
         const w = warehouses.find((x) => x.id === btn.dataset.openWarehouse);
-        if (w) openWarehouse(w);
+        if (w) chooseRoundThenOpen(w);
       };
     });
     document.querySelectorAll("[data-wh-stats]").forEach((pill) => {
@@ -518,7 +518,22 @@
     }
   }
 
-  async function openWarehouse(w) {
+  function chooseRoundThenOpen(w) {
+    const comp = companyById(w.company_id);
+    const label = `${esc(comp?.name || "")} · ${esc(w.name)}`;
+    modal("انتخاب نوبت شمارش", `<p class="hint" style="margin:0 0 8px">${label} — کدام شمارش را انجام می‌دهید؟</p><div class="round-pick-grid"><button type="button" class="round-pick-btn r1" data-pick-round="1"><span>شمارش اول</span><small>نوبت ۱</small></button><button type="button" class="round-pick-btn" data-pick-round="2"><span>شمارش دوم</span><small>نوبت ۲</small></button><button type="button" class="round-pick-btn" data-pick-round="3"><span>شمارش سوم</span><small>نوبت ۳</small></button></div>`);
+    document.querySelectorAll("[data-pick-round]").forEach((btn) => {
+      btn.onclick = guard(async () => {
+        const r = Number(btn.dataset.pickRound) || 1;
+        round = r;
+        if ($("round")) $("round").value = String(round);
+        closeModal();
+        await openWarehouse(w, r);
+      });
+    });
+  }
+
+  async function openWarehouse(w, chosenRound = null) {
     current = w;
     $("startup").hidden = true;
     modal("در حال بازکردن انبار…", `<p class="hint">در حال دریافت زنده فهرست کالاها و شمارش‌های «${esc(w.name)}»…</p>`);
