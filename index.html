@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#12324e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>انبارشمار ۲ — سامانه زنده شمارش انبار</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icon-180.png" />
+  <link rel="icon" type="image/png" href="icon-180.png" />
+  <link rel="stylesheet" href="style.css?v=2.0.0" />
+</head>
+<body>
+  <header class="app-header">
+    <a class="brand" href="#" id="brandHome">
+      <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+      <span class="brand-text">
+        <b>انبارشمار ۲</b>
+        <small>نسخه ابری زنده (Supabase)</small>
+      </span>
+    </a>
+    <div class="header-side">
+      <span id="connection" class="connecting" title="وضعیت اتصال زنده">در حال اتصال…</span>
+      <span id="pendingPill" class="pending-pill" hidden></span>
+      <button id="logoutBtn" type="button" class="small" hidden>خروج</button>
+    </div>
+  </header>
+
+  <main id="app">
+    <div class="loading">در حال بارگذاری انبارشمار ۲…</div>
+  </main>
+
+  <dialog id="modal" aria-modal="true">
+    <div id="modalToast" class="modal-toast" hidden></div>
+    <div id="modalBody"></div>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="app.js?v=2.0.0"></script>
+</body>
+</html>
