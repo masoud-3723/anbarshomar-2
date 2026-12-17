@@ -81,11 +81,14 @@
     const s = Number.isInteger(num) ? String(num) : String(Number(num.toFixed(3)));
     return fa(s.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
   }
+  function cleanText(s) {
+    return String(s ?? "").replace(/[\u200e\u200f\u202a-\u202e\ufeff]/g, "").trim();
+  }
   function norm(s) {
-    return en(String(s ?? "")).replace(/ي/g, "ی").replace(/ك/g, "ک").replace(/\u200c/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+    return en(cleanText(s)).replace(/ي/g, "ی").replace(/ك/g, "ک").replace(/\u200c/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
   }
   function ident(s) {
-    return en(String(s ?? "")).replace(/\s+/g, "").trim().toLowerCase();
+    return en(cleanText(s)).replace(/\s+/g, "").trim().toLowerCase();
   }
   function safeFile(s) {
     return String(s || "export").replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_").slice(0, 80);
@@ -1000,6 +1003,15 @@
     $("rawStatus").textContent = current.file_name ? `فایل: ${current.file_name} (${fmt(products.length)} قلم کالا)` : "هنوز فایل خامی برای این انبار بارگذاری نشده است.";
     $("rawImportControls").hidden = !canManage();
     $("resetRawBtn").hidden = !(canManage() && products.length > 0);
+    if ($("stockPanel")) {
+      $("stockPanel").hidden = !(canManage() && products.length > 0);
+      const withStock = products.filter((p) => p.system_stock !== "" && p.system_stock !== null && p.system_stock !== undefined).length;
+      if ($("stockStatus")) {
+        $("stockStatus").textContent = withStock > 0
+          ? `موجودی سیستم برای ${fmt(withStock)} از ${fmt(products.length)} قلم ثبت شده است. با بارگذاری فایل مرور تعدادی جدید، فقط ماندهٔ کالاهای همین انبار به‌روز می‌شود.`
+          : "فقط موجودی کالاهایی که در لیست انبارگردانی همین انبار هستند به‌روز می‌شود؛ ردیف‌های اضافی نادیده گرفته شده و هیچ تگ یا شمارشی تغییر نمی‌کند.";
+      }
+    }
     $("startCounting").hidden = products.length === 0;
   }
 
@@ -1029,7 +1041,7 @@
       name: detectCol(headings, ["نام کالا", "شرح کالا", "نام", "name", "description"]),
       code: detectCol(headings, ["کد کالا", "کد", "code", "sku"]),
       tag: detectCol(headings, ["شماره تگ", "تگ", "tag"]),
-      stock: detectCol(headings, ["موجودی سیستم", "موجودی", "stock", "qty"])
+      stock: detectCol(headings, ["مانده (اصلی)", "مانده اصلی", "موجودی سیستم", "موجودی", "مانده", "stock", "balance", "qty"])
     };
     const preview = rows.slice(hIdx, hIdx + 6);
     const fields = [["name", "نام کالا"], ["code", "کد کالا"], ["tag", "شماره تگ"], ...(s.target === "reference" ? [] : [["stock", "موجودی سیستم"]])];
@@ -1061,10 +1073,10 @@
     const items = [];
     for (let r = hIdx + 1; r < rows.length; r++) {
       const row = rows[r] || [];
-      const name = String(row[nameCol] ?? "").trim();
-      const code = codeCol >= 0 ? String(row[codeCol] ?? "").trim() : "";
-      const tag = tagCol >= 0 ? String(row[tagCol] ?? "").trim() : "";
-      const stock = stockCol >= 0 ? String(row[stockCol] ?? "").trim() : "";
+      const name = cleanText(row[nameCol]);
+      const code = codeCol >= 0 ? cleanText(row[codeCol]) : "";
+      const tag = tagCol >= 0 ? cleanText(row[tagCol]) : "";
+      const stock = stockCol >= 0 ? cleanText(row[stockCol]) : "";
       if (!name && !code) continue;
       if (s.target === "reference") {
         items.push({ company_id: s.companyId, code: code || name, name: name || code, tag, updated_at: new Date().toISOString() });
@@ -1111,6 +1123,127 @@
       toast(`${fmt(items.length)} قلم کالا بارگذاری شد.`, "ok");
     }
     stagedImport = null;
+  }
+
+
+  function detectExactCol(headers, exactPats, fallbackPats) {
+    for (let i = 0; i < headers.length; i++) {
+      const h = norm(headers[i]);
+      if (exactPats.some((p) => h === p)) return i + 1;
+    }
+    return detectCol(headers, fallbackPats);
+  }
+
+  function cleanStockStr(v) {
+    const s = en(cleanText(v)).replace(/٫/g, ".").replace(/[٬,\s]/g, "").trim();
+    if (!s) return "";
+    const n = Number(s);
+    if (!Number.isFinite(n)) return "";
+    return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3)));
+  }
+
+  async function stageStockMerge(file) {
+    if (!current || !products.length) throw Error("ابتدا لیست انبارگردانی این انبار را وارد کنید.");
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: "array", raw: false, codepage: 65001 });
+    const sheets = wb.SheetNames.map((n, i) => ({ id: i, name: n }));
+    stagedImport = { wb, sheets, fileName: file.name, target: "stock", sheetId: 0, headerRow: 1 };
+    showStockMappingModal();
+  }
+
+  function showStockMappingModal() {
+    const s = stagedImport;
+    const sheetName = s.sheets[s.sheetId].name;
+    const rows = XLSX.utils.sheet_to_json(s.wb.Sheets[sheetName], { header: 1, raw: false, defval: "" });
+    const hIdx = Math.max(0, Math.min(rows.length - 1, s.headerRow - 1));
+    const headings = (rows[hIdx] || []).map((x) => cleanText(x));
+    const codeColDef = detectExactCol(headings, ["کد کالا", "کد", "code"], ["کد کالا", "کد", "code", "sku"]);
+    const stockColDef = detectExactCol(headings, ["مانده (اصلی)", "مانده اصلی", "موجودی سیستم", "مانده", "موجودی"], ["مانده (اصلی)", "مانده اصلی", "موجودی سیستم", "مانده", "موجودی", "balance", "stock"]);
+    const preview = rows.slice(hIdx, hIdx + 6);
+
+    modal("به‌روزرسانی موجودی سیستم از مرور تعدادی", `
+      <p class="hint">فقط <b>موجودی سیستم</b> برای کالاهای منطبق در لیست انبارگردانی همین انبار به‌روز می‌شود. صفرهای ابتدای کد حفظ و ردیف‌های اضافی نادیده گرفته می‌شوند.</p>
+      <label>برگه<select id="mapSheet">${s.sheets.map((w) => `<option value="${w.id}" ${s.sheetId === w.id ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>
+      <label>ردیف عنوان<input id="headerRow" type="number" min="1" max="100" value="${s.headerRow}"></label>
+      <div class="mapping">
+        <label>ستون کد کالا<select id="map-stock-code"><option value="">انتخاب نشده</option>${headings.map((h, i) => `<option value="${i + 1}" ${codeColDef === i + 1 ? "selected" : ""}>${i + 1}: ${esc(h || "بدون عنوان")}</option>`).join("")}</select></label>
+        <label>ستون مانده / موجودی سیستم<select id="map-stock-val"><option value="">انتخاب نشده</option>${headings.map((h, i) => `<option value="${i + 1}" ${stockColDef === i + 1 ? "selected" : ""}>${i + 1}: ${esc(h || "بدون عنوان")}</option>`).join("")}</select></label>
+      </div>
+      <div id="stockPreviewSummary" class="match-box" style="margin:8px 0"></div>
+      <div class="preview"><table>${preview.map((r) => "<tr>" + r.slice(0, 8).map((x) => "<td>" + esc(cleanText(x)) + "</td>").join("") + "</tr>").join("")}</table></div>
+      <button id="confirmStockMerge" type="button" class="primary wide">تأیید و به‌روزرسانی موجودی سیستم</button>
+    `);
+
+    const computePreview = () => {
+      const cIdx = Number($("map-stock-code").value) - 1;
+      const vIdx = Number($("map-stock-val").value) - 1;
+      const box = $("stockPreviewSummary");
+      if (cIdx < 0 || vIdx < 0) {
+        box.className = "match-box diff";
+        box.textContent = "لطفاً ستون «کد کالا» و «مانده (اصلی)» را انتخاب کنید.";
+        $("confirmStockMerge").disabled = true;
+        return null;
+      }
+      const stockMap = new Map();
+      let dupCount = 0;
+      for (let r = hIdx + 1; r < rows.length; r++) {
+        const row = rows[r] || [];
+        const code = ident(row[cIdx]);
+        if (!code) continue;
+        const valStr = cleanStockStr(row[vIdx]);
+        if (stockMap.has(code)) dupCount++;
+        stockMap.set(code, valStr);
+      }
+      const updates = [];
+      let unmatchedInv = 0;
+      for (const p of products) {
+        const pc = ident(p.code);
+        if (pc && stockMap.has(pc)) {
+          updates.push({ id: p.id, system_stock: stockMap.get(pc), old_stock: p.system_stock });
+        } else {
+          unmatchedInv++;
+        }
+      }
+      const invCodes = new Set(products.map((p) => ident(p.code)).filter(Boolean));
+      let extraRows = 0;
+      for (const k of stockMap.keys()) if (!invCodes.has(k)) extraRows++;
+
+      box.className = updates.length ? "match-box ok" : "match-box diff";
+      box.textContent = `از ${fmt(stockMap.size)} ردیف مرور تعدادی: ${fmt(updates.length)} قلم منطبق در انبار به‌روز می‌شود · ${fmt(extraRows)} ردیف اضافی نادیده گرفته می‌شود · ${fmt(unmatchedInv)} قلم انبار بدون معادل` + (dupCount ? ` · (${fmt(dupCount)} کد تکراری)` : "");
+      $("confirmStockMerge").disabled = updates.length === 0;
+      return updates;
+    };
+
+    computePreview();
+    $("mapSheet").onchange = () => { s.sheetId = Number($("mapSheet").value); s.headerRow = 1; showStockMappingModal(); };
+    $("headerRow").onchange = () => { s.headerRow = Math.max(1, Number($("headerRow").value) || 1); showStockMappingModal(); };
+    $("map-stock-code").onchange = computePreview;
+    $("map-stock-val").onchange = computePreview;
+    $("confirmStockMerge").onclick = guard(async () => {
+      const updates = computePreview();
+      if (!updates || !updates.length) throw Error("هیچ کالای منطبقی پیدا نشد.");
+      $("confirmStockMerge").disabled = true;
+      toast(`در حال به‌روزرسانی موجودی ${fmt(updates.length)} قلم کالا…`);
+      const batchSize = 20;
+      for (let i = 0; i < updates.length; i += batchSize) {
+        const slice = updates.slice(i, i + batchSize);
+        const results = await Promise.all(slice.map((u) =>
+          sb.from("products").update({ system_stock: u.system_stock }).eq("id", u.id)
+        ));
+        const failed = results.find((r) => r.error);
+        if (failed) throw failed.error;
+      }
+      const updMap = new Map(updates.map((u) => [u.id, u.system_stock]));
+      for (const p of products) {
+        if (updMap.has(p.id)) p.system_stock = updMap.get(p.id);
+      }
+      stagedImport = null;
+      if ($("stockFile")) $("stockFile").value = "";
+      closeModal();
+      renderFiles();
+      if (view === "count") renderCount();
+      toast(`موجودی سیستم برای ${fmt(updates.length)} قلم کالا به‌روزرسانی شد؛ شمارش‌ها و تگ‌ها دست‌نخورده ماندند.`, "ok");
+    });
   }
 
   async function importReferenceExcel(comp) {
@@ -1341,6 +1474,13 @@
     toast("هم‌گام‌سازی انجام شد.", "ok");
   });
 
+  if ($("importStock")) {
+    $("importStock").onclick = guard(async () => {
+      const f = $("stockFile").files?.[0];
+      if (!f) throw Error("ابتدا فایل مرور تعدادی (اکسل یا CSV) را انتخاب کنید.");
+      await stageStockMerge(f);
+    });
+  }
   $("importRaw").onclick = guard(async () => {
     const f = $("rawFile").files?.[0];
     if (!f) throw Error("ابتدا فایل اکسل یا CSV را انتخاب کنید.");
