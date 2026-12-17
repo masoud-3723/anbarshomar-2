@@ -1,12 +1,12 @@
-const CACHE_NAME = "anbarshomar2-shell-v2.2.3";
+const CACHE_NAME = "anbarshomar2-shell-v2.2.4";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=2.2.3",
-  "./vendor/supabase.min.js?v=2.2.3",
-  "./vendor/xlsx.full.min.js?v=2.2.3",
-  "./logos.js?v=2.2.3",
-  "./app.js?v=2.2.3",
+  "./style.css?v=2.2.4",
+  "./vendor/supabase.min.js?v=2.2.4",
+  "./vendor/xlsx.full.min.js?v=2.2.4",
+  "./logos.js?v=2.2.4",
+  "./app.js?v=2.2.4",
   "./manifest.webmanifest",
   "./font.ttf",
   "./icon-180.png",

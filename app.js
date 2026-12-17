@@ -627,6 +627,46 @@
     return products.filter((p) => norm(p.name).includes(nq) || ident(p.code).includes(iq) || ident(p.tag).includes(iq));
   }
 
+
+  function openAllProductsModal() {
+    if (!current) return;
+    if (!products.length) {
+      toast("هنوز کالایی در این انبار ثبت نشده است.");
+      return;
+    }
+    const sorted = products.slice().sort((a, b) => {
+      const ta = Number(en(String(a.tag || "")).trim()), tb = Number(en(String(b.tag || "")).trim());
+      if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return ta - tb;
+      return String(a.name || "").localeCompare(String(b.name || ""), "fa");
+    });
+    modal(`لیست کالاهای ${esc(current.name)} (${fmt(sorted.length)} قلم)`, `
+      <input id="allProdFilter" type="search" placeholder="فیلتر سریع نام، کد یا تگ…" style="margin-bottom:8px">
+      <div id="allProdList" class="row-list" style="max-height:58vh;overflow:auto"></div>
+    `);
+    const renderList = () => {
+      const q = norm($("allProdFilter").value);
+      const iq = ident($("allProdFilter").value);
+      const list = !q ? sorted : sorted.filter((p) => norm(p.name).includes(q) || ident(p.code).includes(iq) || ident(p.tag).includes(iq));
+      $("allProdList").innerHTML = list.slice(0, 250).map((p) => {
+        const tot = totalMilli(p.id, round);
+        const info = discrepancyInfo(p.id, round, 0);
+        const badgeCls = info?.match ? "match" : tot === null ? "uncounted" : "";
+        const badgeTxt = info?.match
+          ? "✓ فاقد مغایرت · " + fmt((tot || 0) / 1000)
+          : tot === null
+          ? "شمارش نشده"
+          : "جمع نوبت " + fmt(round) + ": " + fmt(tot / 1000);
+        return `<button type="button" class="product" data-pick-all="${esc(p.id)}"><div><h3>${esc(p.name)}</h3><div class="meta"><span>تگ: <code>${esc(p.tag || "—")}</code></span><span>کد: <code>${esc(p.code || "—")}</code></span>${p.system_stock !== "" ? `<span>سیستم: <code>${esc(p.system_stock)}</code></span>` : ""}</div><span class="count-badge ${badgeCls}">${badgeTxt}</span></div><span class="arrow" aria-hidden="true">${uiIcon("arrow")}</span></button>`;
+      }).join("") || '<p class="empty">کالایی با این فیلتر پیدا نشد.</p>';
+      if (list.length > 250) $("allProdList").insertAdjacentHTML("beforeend", `<p class="hint">نمایش ۲۵۰ قلم اول از ${fmt(list.length)}؛ برای بقیه فیلتر کنید.</p>`);
+      $("allProdList").querySelectorAll("[data-pick-all]").forEach((btn) => {
+        btn.onclick = () => countModal(btn.dataset.pickAll);
+      });
+    };
+    $("allProdFilter").oninput = renderList;
+    renderList();
+  }
+
   function renderSearch() {
     const q = $("search").value.trim();
     if (!q) {
@@ -812,6 +852,8 @@
         if (error) throw error;
         products = products.filter((x) => x.id !== p.id);
         entries = entries.filter((x) => x.product_id !== p.id);
+        current.product_count = products.length;
+        await sb.from("warehouses").update({ product_count: products.length }).eq("id", current.id);
         closeModal();
         renderCount();
         toast("کالا حذف شد.", "ok");
@@ -1476,6 +1518,7 @@
   $("filesTab").onclick = () => showTab("files");
   $("emptyImport").onclick = () => showTab("files");
   $("startCounting").onclick = () => showTab("count");
+  if ($("showAllProductsBtn")) $("showAllProductsBtn").onclick = openAllProductsModal;
   $("manualBtn").onclick = additionMenu;
   $("exportLocal").onclick = guard(() => exportExcel(true));
   $("exportCentral").onclick = guard(() => exportExcel(false));
