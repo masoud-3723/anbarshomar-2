@@ -5,10 +5,11 @@
   const SUPABASE_URL = "https://vdupvivautdjgvtpgqsa.supabase.co";
   const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_w95e00uYHD2gJLpHRVC9zg_yDDHgOhc";
   const ADMIN_PIN = "3723";
+  const MAX_QTY_MILLI = 999999999000;
 
   const SESSION_KEY = "anbar2_session";
   const DEVICE_KEY = "anbar2_device_id";
-  const STATE_PREF_KEY = "anbar2_prefs";
+  const PERIOD_KEY = "anbar2_selected_period";
   const IDB_NAME = "anbarshomar2_offline";
   const IDB_STORE = "queue";
 
@@ -17,61 +18,42 @@
     realtime: { params: { eventsPerSecond: 10 } }
   });
 
-  const $ = (sel, root = document) => root.querySelector(sel);
-  const appEl = $("#app");
-  const modal = $("#modal");
-  const modalBody = $("#modalBody");
-  const modalToast = $("#modalToast");
-  const toastEl = $("#toast");
-  const connEl = $("#connection");
-  const pendingPill = $("#pendingPill");
-  const logoutBtn = $("#logoutBtn");
+  const $ = (id) => document.getElementById(id);
+  let profile = loadJson(SESSION_KEY, null);
+  let deviceId = getDeviceId();
+  let selectedPeriodId = localStorage.getItem(PERIOD_KEY) || "";
 
+  let companies = [];
+  let periods = [];
+  let warehouses = [];
+  let broadcasts = [];
+  let homeCompany = ""; // company.id when inside a company
+  let view = "home"; // home | count | files
+  let current = null; // selected warehouse row
+  let products = [];
+  let entries = [];
+  let refItems = [];
+  let refCounts = new Map();
+  let round = 1;
+  let selectedProductId = null;
+  let busy = false;
   let toastTimer = null;
-  let modalToastTimer = null;
   let realtimeChannel = null;
+  let rtStatus = "connecting";
+  let pendingCount = 0;
   let flushingQueue = false;
   let statsCache = new Map();
+  let stagedImport = null;
 
-  const state = {
-    session: loadJson(SESSION_KEY, null),
-    deviceId: getDeviceId(),
-    prefs: loadJson(STATE_PREF_KEY, { companyId: "", periodId: "", round: 1 }),
-    companies: [],
-    periods: [],
-    warehouses: [],
-    broadcasts: [],
-    selectedCompanyId: "",
-    selectedPeriodId: "",
-    currentWarehouse: null,
-    products: [],
-    entries: [],
-    refItems: [],
-    round: 1,
-    search: "",
-    statusFilter: "all",
-    pendingCount: 0,
-    online: navigator.onLine,
-    rtStatus: "connecting",
-    modalProductId: null,
-    busy: false
-  };
+  const inventoryCues = `<div class="inventory-cues" aria-hidden="true"><span><svg viewBox="0 0 32 32"><path d="M3 13 16 5l13 8v15H3Z M3 13h26M11 28V17h10v11M7 18h1m16 0h1M7 22h1m16 0h1"/></svg>سوله و انبار</span><span><svg viewBox="0 0 32 32"><path d="m8 5 3 5-5 10c-2 5 1 8 6 8h8c5 0 8-3 6-8l-5-10 3-5Z M11 10h10M11 19c3-3 7-3 10 0M12 23h8"/></svg>مواد اولیه</span><span><svg viewBox="0 0 32 32"><path d="M11 6H6v23h21V6h-5M12 3h9v6h-9ZM11 15h10M11 20h10M11 25h6"/></svg>فهرست کالا</span></div>`;
 
-  function loadJson(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : fallback;
-    } catch {
-      return fallback;
-    }
+  // --- Utilities ---
+  function loadJson(k, fb) {
+    try { const r = localStorage.getItem(k); return r ? JSON.parse(r) : fb; } catch { return fb; }
   }
-
-  function saveJson(key, val) {
-    try {
-      localStorage.setItem(key, JSON.stringify(val));
-    } catch {}
+  function saveJson(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch {}
   }
-
   function getDeviceId() {
     let id = localStorage.getItem(DEVICE_KEY);
     if (!id) {
@@ -80,141 +62,167 @@
     }
     return id;
   }
-
-  function makeUuid() {
+  function uid() {
     if (crypto && crypto.randomUUID) return crypto.randomUUID();
     return "e-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
   }
-
-  function esc(str) {
-    return String(str ?? "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
+  function esc(s) {
+    return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
-
-  function toEnDigits(str) {
-    return String(str ?? "")
-      .replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
-      .replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+  function en(s) {
+    return String(s ?? "").replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
   }
-
-  function toFaDigits(str) {
-    return String(str ?? "").replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+  function fa(s) {
+    return String(s ?? "").replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
   }
-
-  function fmtNum(val) {
-    const n = Number(val || 0);
-    if (!Number.isFinite(n)) return "۰";
-    const s = Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3)));
-    return toFaDigits(s.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
+  function fmt(n) {
+    const num = Number(n || 0);
+    if (!Number.isFinite(num)) return "۰";
+    const s = Number.isInteger(num) ? String(num) : String(Number(num.toFixed(3)));
+    return fa(s.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
   }
-
-  function fmtMilli(milli) {
-    return fmtNum(Number(milli || 0) / 1000);
+  function norm(s) {
+    return en(String(s ?? "")).replace(/ي/g, "ی").replace(/ك/g, "ک").replace(/\u200c/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
   }
-
-  function parseQtyMilli(raw) {
-    const cleaned = toEnDigits(raw).replace(/[,٬\s]/g, "").replace(/٫/g, ".");
-    if (!cleaned || isNaN(Number(cleaned))) return null;
-    const val = Number(cleaned);
-    if (val < 0 || !Number.isFinite(val)) return null;
-    return Math.round(val * 1000);
+  function ident(s) {
+    return en(String(s ?? "")).replace(/\s+/g, "").trim().toLowerCase();
   }
-
-  function normText(s) {
-    return toEnDigits(String(s ?? ""))
-      .replace(/ي/g, "ی")
-      .replace(/ك/g, "ک")
-      .replace(/\u200c/g, " ")
-      .replace(/\s+/g, " ")
-      .trim()
-      .toLowerCase();
+  function safeFile(s) {
+    return String(s || "export").replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_").slice(0, 80);
   }
-
   function fmtTime(iso) {
     if (!iso) return "";
     try {
-      return new Intl.DateTimeFormat("fa-IR", {
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit"
-      }).format(new Date(iso));
-    } catch {
-      return iso;
+      return new Intl.DateTimeFormat("fa-IR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+    } catch { return iso; }
+  }
+  function qtyMilliFromInput(v) {
+    const s = en(v).replace(/٫/g, ".").replace(/[٬,\s]/g, "").trim();
+    if (!/^\d+(?:\.\d{1,3})?$/.test(s)) throw Error("تعداد باید صفر یا بیشتر، با حداکثر سه رقم اعشار باشد.");
+    const [a, b = ""] = s.split(".");
+    const n = Number(a) * 1000 + Number(b.padEnd(3, "0"));
+    if (!Number.isSafeInteger(n) || n > MAX_QTY_MILLI) throw Error("تعداد بیش از حد مجاز است.");
+    return n;
+  }
+  function tryQty(v) {
+    try { return qtyMilliFromInput(v); } catch { return null; }
+  }
+  function parseStockMilli(v) {
+    if (v === "" || v === null || v === undefined) return null;
+    const s = en(String(v)).replace(/٫/g, ".").replace(/[٬,\s]/g, "").trim();
+    if (!/^-?\d+(?:\.\d+)?$/.test(s)) return null;
+    const neg = s.startsWith("-"), u = neg ? s.slice(1) : s, [a, b = ""] = u.split(".");
+    const dec = b ? Math.round(Number("0." + b) * 1000) : 0;
+    const n = (Number(a) * 1000 + dec) * (neg ? -1 : 1);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+  function arithmetic(expr) {
+    const s = en(expr).replace(/\s/g, "");
+    if (!/^\d+(?:\.\d+)?(?:[+*/-]\d+(?:\.\d+)?)*$/.test(s)) throw Error("عبارت ماشین‌حساب کامل نیست.");
+    const p = s.match(/\d+(?:\.\d+)?|[+*/-]/g).map((x) => (/^\d/.test(x) ? Number(x) : x));
+    for (let i = 1; i < p.length - 1;) {
+      if (p[i] === "*" || p[i] === "/") { p.splice(i - 1, 3, p[i] === "*" ? p[i - 1] * p[i + 1] : p[i - 1] / p[i + 1]); i = 1; }
+      else i += 2;
     }
+    let n = p[0];
+    for (let i = 1; i < p.length; i += 2) n = p[i] === "+" ? n + p[i + 1] : n - p[i + 1];
+    if (!Number.isFinite(n) || n < 0) throw Error("حاصل باید معتبر و غیرمنفی باشد.");
+    return n;
   }
 
-  function notify(msg, type = "") {
-    if (modal.open) {
-      clearTimeout(modalToastTimer);
-      modalToast.textContent = msg;
-      modalToast.className = "modal-toast " + type;
-      modalToast.hidden = false;
-      modalToastTimer = setTimeout(() => { modalToast.hidden = true; }, 3200);
-      return;
+  function uiIcon(kind) {
+    const d = (typeof uiIconPaths !== "undefined" && uiIconPaths[kind]) || "";
+    return '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
+  }
+  function companyLogoUrl(c) {
+    const n = norm(c?.name || "");
+    if (n.includes("بسپار") && typeof LOGO_BASPAR !== "undefined") return LOGO_BASPAR;
+    if (n.includes("سپید") && typeof LOGO_SEPID !== "undefined") return LOGO_SEPID;
+    return null;
+  }
+  function canManage() { return profile?.role === "admin"; }
+  function currentPeriodObj() {
+    if (!periods.length) return null;
+    let found = periods.find((p) => String(p.id) === String(selectedPeriodId));
+    if (!found) {
+      const act = periods.filter((p) => !p.is_closed);
+      found = act.length ? act[0] : periods[0];
+      selectedPeriodId = String(found.id);
+      localStorage.setItem(PERIOD_KEY, selectedPeriodId);
+    }
+    return found;
+  }
+  function periodById(id) { return periods.find((p) => String(p.id) === String(id)) || null; }
+  function companyById(id) { return companies.find((c) => String(c.id) === String(id)) || null; }
+  function isCurrentClosed() { return !!(current && periodById(current.period_id)?.is_closed); }
+
+  function toast(s, kind = "") {
+    $("toast").textContent = s;
+    $("toast").className = kind === "ok" ? "ok" : "";
+    $("toast").hidden = false;
+    const mt = $("modalToast");
+    if (mt && $("modal")?.open) {
+      mt.textContent = s;
+      mt.className = "modal-toast" + (kind === "ok" ? " ok" : "");
+      mt.hidden = false;
     }
     clearTimeout(toastTimer);
-    toastEl.textContent = msg;
-    toastEl.className = type;
-    toastEl.hidden = false;
-    toastTimer = setTimeout(() => { toastEl.hidden = true; }, 3200);
+    toastTimer = setTimeout(() => {
+      $("toast").hidden = true;
+      if ($("modalToast")) $("modalToast").hidden = true;
+    }, 5500);
+  }
+
+  function modal(title, body) {
+    if ($("modalToast")) $("modalToast").hidden = true;
+    $("modalTitle").textContent = title;
+    $("modalBody").innerHTML = body;
+    if (!$("modal").open) $("modal").showModal();
+  }
+  function closeModal() {
+    busy = false;
+    selectedProductId = null;
+    if ($("modalToast")) $("modalToast").hidden = true;
+    if ($("modal").open) $("modal").close();
+  }
+
+  function guard(fn) {
+    return async (...args) => {
+      try { return await fn(...args); }
+      catch (err) { toast(err?.message || "خطایی رخ داد."); }
+    };
   }
 
   function updateConnectionUI() {
+    const badge = $("connectionStatus");
+    const line = $("syncStatus");
     if (!navigator.onLine) {
-      connEl.textContent = "آفلاین (ذخیره روی گوشی)";
-      connEl.className = "offline";
-    } else if (state.rtStatus === "SUBSCRIBED") {
-      connEl.textContent = "متصل زنده (Realtime)";
-      connEl.className = "";
+      badge.textContent = "ذخیره روی گوشی (آفلاین)";
+      badge.className = "badge wait";
+      if (line) line.textContent = pendingCount ? `آفلاین · ${fmt(pendingCount)} ثبت در صف ارسال.` : "آفلاین · ثبت‌ها روی گوشی ذخیره می‌شود.";
+    } else if (rtStatus === "SUBSCRIBED") {
+      badge.textContent = "متصل زنده (Realtime)";
+      badge.className = "badge ok";
+      if (line) line.textContent = pendingCount ? `متصل زنده · در حال ارسال ${fmt(pendingCount)} ثبت…` : "هم‌گام‌سازی زنده بین همه گوشی‌ها فعال است.";
     } else {
-      connEl.textContent = "در حال اتصال…";
-      connEl.className = "connecting";
+      badge.textContent = "در حال اتصال…";
+      badge.className = "badge wait";
     }
-    if (state.pendingCount > 0) {
-      pendingPill.textContent = `${fmtNum(state.pendingCount)} ثبت در صف ارسال`;
-      pendingPill.hidden = false;
-    } else {
-      pendingPill.hidden = true;
-    }
+    if ($("pendingCount")) $("pendingCount").textContent = fmt(pendingCount);
   }
 
-  function isAdmin() {
-    return state.session && state.session.role === "admin";
-  }
-
-  function currentCompany() {
-    return state.companies.find((c) => c.id === state.selectedCompanyId) || null;
-  }
-
-  function currentPeriod() {
-    return state.periods.find((p) => p.id === state.selectedPeriodId) || null;
-  }
-
-  function isPeriodClosed() {
-    const p = currentPeriod();
-    return !!(p && p.is_closed);
-  }
-
-  // IndexedDB offline queue
+  // --- IndexedDB Offline Queue ---
   function openIdb() {
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open(IDB_NAME, 1);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(IDB_STORE)) {
-          db.createObjectStore(IDB_STORE, { keyPath: "id" });
-        }
+      const r = indexedDB.open(IDB_NAME, 1);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        if (!d.objectStoreNames.contains(IDB_STORE)) d.createObjectStore(IDB_STORE, { keyPath: "id" });
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
     });
   }
-
   async function queuePut(item) {
     const db = await openIdb();
     return new Promise((resolve, reject) => {
@@ -224,18 +232,16 @@
       tx.onerror = () => reject(tx.error);
     });
   }
-
-  async function queueGetAll() {
+  async function queueAll() {
     const db = await openIdb();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, "readonly");
-      const req = tx.objectStore(IDB_STORE).getAll();
-      req.onsuccess = () => resolve(req.result || []);
-      req.onerror = () => reject(req.error);
+      const r = tx.objectStore(IDB_STORE).getAll();
+      r.onsuccess = () => resolve(r.result || []);
+      r.onerror = () => reject(r.error);
     });
   }
-
-  async function queueDelete(id) {
+  async function queueDel(id) {
     const db = await openIdb();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, "readwrite");
@@ -244,201 +250,36 @@
       tx.onerror = () => reject(tx.error);
     });
   }
-
-  async function refreshPendingCount() {
-    try {
-      const items = await queueGetAll();
-      state.pendingCount = items.length;
-    } catch {
-      state.pendingCount = 0;
-    }
+  async function refreshPending() {
+    try { pendingCount = (await queueAll()).length; } catch { pendingCount = 0; }
     updateConnectionUI();
   }
-
   async function flushQueue() {
     if (flushingQueue || !navigator.onLine) return;
     flushingQueue = true;
     try {
-      const items = await queueGetAll();
-      if (!items.length) return;
-      for (const item of items) {
-        if (item.type === "upsert_entry") {
-          const { error } = await sb.from("count_entries").upsert(item.payload, { onConflict: "id" });
-          if (!error) await queueDelete(item.id);
+      const items = await queueAll();
+      for (const it of items) {
+        if (it.type === "upsert_entry") {
+          const { error } = await sb.from("count_entries").upsert(it.payload, { onConflict: "id" });
+          if (!error) await queueDel(it.id);
         }
       }
-      await refreshPendingCount();
-      if (state.currentWarehouse) await loadWarehouseData(state.currentWarehouse.id, true);
+      await refreshPending();
     } finally {
       flushingQueue = false;
     }
   }
 
-  // Modal helpers
-  function openModal(html) {
-    modalToast.hidden = true;
-    modalBody.innerHTML = html;
-    if (!modal.open) modal.showModal();
-  }
-
-  function closeModal() {
-    state.modalProductId = null;
-    modalToast.hidden = true;
-    if (modal.open) modal.close();
-  }
-
-  modal.addEventListener("click", (e) => {
-    if (e.target === modal) closeModal();
-  });
-
-  // Realtime subscription
-  function startRealtime() {
-    if (realtimeChannel) {
-      try { sb.removeChannel(realtimeChannel); } catch {}
-    }
-    realtimeChannel = sb
-      .channel("anbarshomar2-live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "periods" }, async () => {
-        await loadBootstrapData();
-        if (!state.currentWarehouse) renderHome();
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "warehouses" }, async () => {
-        await loadBootstrapData();
-        if (!state.currentWarehouse) renderHome();
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "broadcasts" }, async () => {
-        await loadBroadcasts();
-        if (!state.currentWarehouse) renderHome();
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "products" }, (payload) => {
-        const whId = state.currentWarehouse?.id;
-        if (!whId) return;
-        const row = payload.new?.id ? payload.new : payload.old;
-        if (row && row.warehouse_id && row.warehouse_id !== whId) return;
-        if (payload.eventType === "INSERT" && payload.new) {
-          if (!state.products.some((p) => p.id === payload.new.id)) {
-            state.products.push(payload.new);
-            renderWarehouseView(true);
-          }
-        } else if (payload.eventType === "UPDATE" && payload.new) {
-          const i = state.products.findIndex((p) => p.id === payload.new.id);
-          if (i >= 0) state.products[i] = payload.new;
-          else state.products.push(payload.new);
-          renderWarehouseView(true);
-        } else if (payload.eventType === "DELETE" && payload.old) {
-          state.products = state.products.filter((p) => p.id !== payload.old.id);
-          renderWarehouseView(true);
-        }
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "count_entries" }, (payload) => {
-        const whId = payload.new?.warehouse_id || payload.old?.warehouse_id;
-        if (whId) fetchWarehouseStats(whId, true);
-        if (!state.currentWarehouse || (whId && whId !== state.currentWarehouse.id)) return;
-        if (payload.eventType === "INSERT" || payload.eventType === "UPDATE") {
-          const rec = payload.new;
-          const idx = state.entries.findIndex((e) => e.id === rec.id);
-          if (idx >= 0) state.entries[idx] = rec;
-          else state.entries.push(rec);
-          renderWarehouseView(true);
-          if (modal.open && state.modalProductId === rec.product_id) {
-            refreshModalEntries(rec.product_id);
-          }
-        } else if (payload.eventType === "DELETE" && payload.old) {
-          state.entries = state.entries.filter((e) => e.id !== payload.old.id);
-          renderWarehouseView(true);
-          if (modal.open && state.modalProductId) {
-            refreshModalEntries(state.modalProductId);
-          }
-        }
-      })
-      .subscribe((status) => {
-        state.rtStatus = status;
-        updateConnectionUI();
-      });
-  }
-
-  // Data loading
-  async function loadBroadcasts() {
-    const { data } = await sb.from("broadcasts").select("*").order("created_at", { ascending: false }).limit(1);
-    state.broadcasts = data || [];
-  }
-
-  async function loadBootstrapData() {
-    const [compRes, perRes, whRes] = await Promise.all([
-      sb.from("companies").select("*").order("created_at", { ascending: true }),
-      sb.from("periods").select("*").order("created_at", { ascending: false }),
-      sb.from("warehouses").select("*").order("created_at", { ascending: true })
-    ]);
-    await loadBroadcasts();
-
-    if (compRes.error) {
-      notify("خطا در خواندن شرکت‌ها: " + compRes.error.message, "error");
-      return;
-    }
-    state.companies = compRes.data || [];
-    state.periods = perRes.data || [];
-    state.warehouses = whRes.data || [];
-
-    if (!state.selectedCompanyId || !state.companies.some((c) => c.id === state.selectedCompanyId)) {
-      const pref = state.companies.find((c) => c.id === state.prefs.companyId);
-      state.selectedCompanyId = pref ? pref.id : (state.companies[0]?.id || "");
-    }
-    if (!state.selectedPeriodId || !state.periods.some((p) => p.id === state.selectedPeriodId)) {
-      const pref = state.periods.find((p) => p.id === state.prefs.periodId);
-      const open = state.periods.find((p) => !p.is_closed);
-      state.selectedPeriodId = pref ? pref.id : (open?.id || state.periods[0]?.id || "");
-    }
-    savePrefs();
-  }
-
-  function savePrefs() {
-    state.prefs = {
-      companyId: state.selectedCompanyId,
-      periodId: state.selectedPeriodId,
-      round: state.round
-    };
-    saveJson(STATE_PREF_KEY, state.prefs);
-  }
-
-  async function fetchWarehouseStats(whId, render = false) {
-    const { data, error } = await sb.rpc("get_warehouse_stats", { p_warehouse_id: whId });
-    if (!error && data) {
-      statsCache.set(whId, data);
-      if (render && !state.currentWarehouse) {
-        const card = document.querySelector(`[data-wh-stats="${whId}"]`);
-        if (card) {
-          card.innerHTML = statsMiniHtml(data);
-        }
-      }
-    }
-    return statsCache.get(whId) || { total: 0, counted: 0, remaining: 0, percent: 0, counters: [] };
-  }
-
-  function statsMiniHtml(st) {
-    const total = Number(st?.total || 0);
-    const counted = Number(st?.counted || 0);
-    const rem = Number(st?.remaining || Math.max(0, total - counted));
-    const pct = Number(st?.percent || 0);
-    return `
-      <div class="progress-wrap"><div class="progress-bar" style="width:${pct}%"></div></div>
-      <div class="stats-mini">
-        <span>شمارش‌شده: <b>${fmtNum(counted)}</b> از ${fmtNum(total)}</span>
-        <span>باقی‌مانده: <b>${fmtNum(rem)}</b> (${fmtNum(pct)}٪)</span>
-      </div>
-    `;
-  }
-
-  async function fetchAllRows(table, matchCol, matchVal, orderCol = "created_at") {
+  // --- Supabase Data ---
+  async function fetchAllRows(table, col, val, orderCol = "created_at") {
     const out = [];
-    const step = 1000;
     let from = 0;
+    const step = 1000;
     while (true) {
-      const { data, error } = await sb
-        .from(table)
-        .select("*")
-        .eq(matchCol, matchVal)
-        .order(orderCol, { ascending: true })
-        .range(from, from + step - 1);
+      let q = sb.from(table).select("*").eq(col, val);
+      if (orderCol) q = q.order(orderCol, { ascending: true });
+      const { data, error } = await q.range(from, from + step - 1);
       if (error) throw error;
       if (!data || !data.length) break;
       out.push(...data);
@@ -448,1152 +289,1122 @@
     return out;
   }
 
-  async function loadWarehouseData(whId, silent = false) {
-    if (!silent) {
-      appEl.innerHTML = `<div class="loading">در حال دریافت کالاها و شمارش‌های زنده…</div>`;
-    }
-    try {
-      const [products, entries, refItems] = await Promise.all([
-        fetchAllRows("products", "warehouse_id", whId, "source_row"),
-        fetchAllRows("count_entries", "warehouse_id", whId, "created_at"),
-        fetchAllRows("reference_items", "company_id", state.selectedCompanyId, "name")
-      ]);
-      state.products = products;
-      state.entries = entries;
-      state.refItems = refItems;
-      await mergeQueuedEntriesIntoState(whId);
-      renderWarehouseView();
-    } catch (err) {
-      notify("خطا در بارگذاری انبار: " + err.message, "error");
-      renderHome();
+  async function refreshBootstrap() {
+    const [cRes, pRes, wRes, bRes] = await Promise.all([
+      sb.from("companies").select("*").order("created_at", { ascending: true }),
+      sb.from("periods").select("*").order("created_at", { ascending: false }),
+      sb.from("warehouses").select("*").order("created_at", { ascending: true }),
+      sb.from("broadcasts").select("*").order("created_at", { ascending: false }).limit(1)
+    ]);
+    if (cRes.error) throw cRes.error;
+    companies = cRes.data || [];
+    periods = pRes.data || [];
+    warehouses = wRes.data || [];
+    broadcasts = bRes.data || [];
+    await Promise.all(companies.map(async (c) => {
+      const { count } = await sb.from("reference_items").select("id", { count: "exact", head: true }).eq("company_id", c.id);
+      refCounts.set(c.id, count || 0);
+    }));
+    renderBroadcast();
+  }
+
+  function renderBroadcast() {
+    const box = $("broadcastBar");
+    if (!box) return;
+    const bc = broadcasts[0];
+    if (!bc) { box.hidden = true; box.innerHTML = ""; return; }
+    box.hidden = false;
+    box.className = "broadcast-banner";
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff8e6;border:1px solid #f0d78c;color:#6b4c06;border-radius:12px;padding:10px 14px;margin-bottom:10px;font-size:13px"><div><b>اعلان تیمی:</b> ${esc(bc.text)} <small class="hint">(${esc(bc.created_by)} · ${fmtTime(bc.created_at)})</small></div>${canManage() ? `<button type="button" class="plain danger" id="delBroadcastBtn">حذف</button>` : ""}</div>`;
+    if ($("delBroadcastBtn")) {
+      $("delBroadcastBtn").onclick = guard(async () => {
+        await sb.from("broadcasts").delete().eq("id", bc.id);
+        broadcasts = [];
+        renderBroadcast();
+      });
     }
   }
 
-  async function mergeQueuedEntriesIntoState(whId) {
-    try {
-      const items = await queueGetAll();
-      for (const item of items) {
-        if (item.type === "upsert_entry" && item.payload.warehouse_id === whId) {
-          const i = state.entries.findIndex((e) => e.id === item.payload.id);
-          if (i >= 0) state.entries[i] = item.payload;
-          else state.entries.push(item.payload);
+  async function fetchWhStats(whId) {
+    const { data, error } = await sb.rpc("get_warehouse_stats", { p_warehouse_id: whId });
+    if (!error && data) {
+      statsCache.set(whId, data);
+      applyWhBadgeDOM(whId, data);
+    }
+    return statsCache.get(whId) || { total: 0, counted: 0, remaining: 0, percent: 0, counters: [] };
+  }
+  function getCachedWhStats(w) {
+    return statsCache.get(w.id) || { total: w.product_count || 0, counted: 0, remaining: w.product_count || 0, percent: 0, counters: [] };
+  }
+  function applyWhBadgeDOM(whId, st) {
+    const fill = document.querySelector(`[data-wh-fill="${whId}"]`);
+    const pill = document.querySelector(`[data-wh-stats="${whId}"]`);
+    if (fill) fill.style.width = `${st.percent || 0}%`;
+    if (pill) {
+      pill.textContent = `📊 ${fmt(st.percent || 0)}٪ · آمار زنده`;
+      pill.className = "wh-stats-pill" + (st.percent >= 100 && st.total > 0 ? " done" : "");
+    }
+  }
+
+  function startRealtime() {
+    if (realtimeChannel) {
+      try { sb.removeChannel(realtimeChannel); } catch {}
+    }
+    realtimeChannel = sb
+      .channel("anbar2-realtime")
+      .on("postgres_changes", { event: "*", schema: "public", table: "periods" }, async () => {
+        await refreshBootstrap();
+        if (view === "home") renderHome();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "warehouses" }, async () => {
+        await refreshBootstrap();
+        if (view === "home") renderHome();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "broadcasts" }, async () => {
+        await refreshBootstrap();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "products" }, (payload) => {
+        if (!current) return;
+        const row = payload.new?.id ? payload.new : payload.old;
+        if (row && row.warehouse_id && row.warehouse_id !== current.id) return;
+        if (payload.eventType === "INSERT" && payload.new && !products.some((x) => x.id === payload.new.id)) {
+          products.push(payload.new);
+          renderCount();
+        } else if (payload.eventType === "UPDATE" && payload.new) {
+          const i = products.findIndex((x) => x.id === payload.new.id);
+          if (i >= 0) products[i] = payload.new; else products.push(payload.new);
+          renderCount();
+        } else if (payload.eventType === "DELETE" && payload.old) {
+          products = products.filter((x) => x.id !== payload.old.id);
+          renderCount();
         }
-      }
-    } catch {}
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "count_entries" }, (payload) => {
+        const whId = payload.new?.warehouse_id || payload.old?.warehouse_id;
+        if (whId) fetchWhStats(whId);
+        if (!current || (whId && whId !== current.id)) return;
+        if (payload.eventType === "INSERT" || payload.eventType === "UPDATE") {
+          const rec = payload.new;
+          const idx = entries.findIndex((x) => x.id === rec.id);
+          if (idx >= 0) entries[idx] = rec; else entries.push(rec);
+          renderCount();
+          if ($("modal").open && selectedProductId === rec.product_id) {
+            renderModalEntries(rec.product_id);
+            updateStockMatchBox(rec.product_id);
+          }
+        } else if (payload.eventType === "DELETE" && payload.old) {
+          entries = entries.filter((x) => x.id !== payload.old.id);
+          renderCount();
+          if ($("modal").open && selectedProductId) {
+            renderModalEntries(selectedProductId);
+            updateStockMatchBox(selectedProductId);
+          }
+        }
+      })
+      .subscribe((status) => {
+        rtStatus = status;
+        updateConnectionUI();
+      });
   }
 
-  // Login screen
-  function renderLogin() {
-    logoutBtn.hidden = true;
-    appEl.innerHTML = `
-      <div class="login-card">
-        <span class="badge-v2">نسخه ۲ — کاملاً مجزا روی Supabase Realtime</span>
-        <h1>ورود به انبارشمار ۲</h1>
-        <p class="muted">ثبت‌ها به‌صورت لحظه‌ای بین همه گوشی‌ها و مدیر همگام می‌شود.</p>
-        <div class="role-tabs">
-          <button type="button" id="tabCounter" class="active-pill">شمارشگر</button>
-          <button type="button" id="tabAdmin">مدیر سیستم</button>
-        </div>
-        <form id="loginForm">
-          <div class="form-group">
-            <label for="loginName">نام شما</label>
-            <input id="loginName" type="text" placeholder="مثلاً: مرادی یا امیرحسین" required />
-          </div>
-          <div class="form-group" id="pinGroup" hidden>
-            <label for="loginPin">رمز مدیر</label>
-            <input id="loginPin" type="password" inputmode="numeric" placeholder="****" class="ltr" />
-          </div>
-          <button type="submit" class="primary" style="width:100%">ورود به سامانه</button>
-        </form>
-      </div>
-    `;
-
-    let role = "counter";
-    const tabCounter = $("#tabCounter");
-    const tabAdmin = $("#tabAdmin");
-    const pinGroup = $("#pinGroup");
-    const nameInput = $("#loginName");
-    const pinInput = $("#loginPin");
-
-    const lastName = localStorage.getItem("anbar2_last_name") || "";
-    if (lastName) nameInput.value = lastName;
-
-    tabCounter.onclick = () => {
-      role = "counter";
-      tabCounter.classList.add("active-pill");
-      tabAdmin.classList.remove("active-pill");
-      pinGroup.hidden = true;
-    };
-    tabAdmin.onclick = () => {
-      role = "admin";
-      tabAdmin.classList.add("active-pill");
-      tabCounter.classList.remove("active-pill");
-      pinGroup.hidden = false;
-      pinInput.focus();
-    };
-
-    $("#loginForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const name = nameInput.value.trim();
-      if (!name) return notify("لطفاً نام خود را وارد کنید.", "error");
-      if (role === "admin" && toEnDigits(pinInput.value).trim() !== ADMIN_PIN) {
-        return notify("رمز مدیر اشتباه است.", "error");
-      }
-      localStorage.setItem("anbar2_last_name", name);
-      state.session = { name, role };
-      saveJson(SESSION_KEY, state.session);
-      logoutBtn.hidden = false;
-      await loadBootstrapData();
-      startRealtime();
-      renderHome();
-      flushQueue();
-    };
+  // --- Navigation & Views ---
+  function showTab(tab) {
+    view = tab;
+    $("tab-home").hidden = tab !== "home";
+    $("warehouseShell").hidden = tab === "home";
+    $("tab-count").hidden = tab !== "count";
+    $("tab-files").hidden = tab !== "files";
+    if ($("countTab")) $("countTab").className = tab === "count" ? "primary" : "secondary";
+    if ($("filesTab")) $("filesTab").className = tab === "files" ? "primary" : "secondary";
+    if (tab === "home") renderHome();
+    else if (tab === "count") { renderWarehouseHeader(); renderCount(); }
+    else if (tab === "files") { renderWarehouseHeader(); renderFiles(); }
   }
 
-  // Home dashboard
+  function renderWarehouseHeader() {
+    if (!current) return;
+    const comp = companyById(current.company_id);
+    const per = periodById(current.period_id);
+    $("warehouseBreadcrumb").textContent = ` / ${comp?.name || ""} / ${current.name}`;
+    $("warehouseCompany").textContent = `${comp?.name || ""} · ${per?.name || ""}${per?.is_closed ? " (بسته)" : ""}`;
+    $("warehouseName").textContent = current.name;
+    $("scopeInfo").textContent = per?.is_closed
+      ? "این دوره بسته است و امکان ثبت جدید وجود ندارد."
+      : current.is_onsite
+      ? "انبار پای کار · افزودن کالا از مرجع شرکت و ثبت شمارش زنده."
+      : products.length
+      ? "متصل به Supabase Realtime — ثبت‌ها لحظه‌ای همگام می‌شود."
+      : "انبار آماده است؛ فایل خام اکسل را در تب «فایل و خروجی اکسل» وارد کنید.";
+  }
+
+  function referencePanelHtml(comp) {
+    const cnt = refCounts.get(comp.id) || 0;
+    return `<section class="panel"><span class="eyebrow">فهرست مرجع کالاهای شرکت (جداگانه)</span><h2>فهرست مرجع ${esc(comp.name)}</h2><p class="hint">${cnt ? `${fmt(cnt)} قلم کالای مرجع ذخیره شده است.` : "هنوز فایل مرجعی برای این شرکت بارگذاری نشده است."}</p>${canManage() ? `<div class="actions"><input id="referenceRawFile" type="file" accept=".xlsx,.xls,.csv" style="flex:1"><button id="importReference" type="button" class="secondary">بارگذاری مرجع شرکت</button></div>` : ""}</section>`;
+  }
+
   function renderHome() {
-    state.currentWarehouse = null;
-    logoutBtn.hidden = false;
-    const comp = currentCompany();
-    const period = currentPeriod();
-    const whs = state.warehouses.filter(
-      (w) => w.company_id === state.selectedCompanyId && w.period_id === state.selectedPeriodId
-    );
-    const bc = state.broadcasts[0];
+    if (!profile || view !== "home") return;
+    const admin = canManage();
+    const curP = currentPeriodObj();
+    const comp = homeCompany ? companyById(homeCompany) : null;
+    if (homeCompany && !comp) homeCompany = "";
 
-    appEl.innerHTML = `
-      ${bc ? `
-        <div class="broadcast-banner">
-          <div><b>اعلان تیمی:</b> ${esc(bc.text)} <span class="muted">(${esc(bc.created_by)} · ${fmtTime(bc.created_at)})</span></div>
-          ${isAdmin() ? `<button class="small danger" id="clearBroadcastBtn" type="button">حذف</button>` : ""}
-        </div>
-      ` : ""}
+    const periodWhs = curP ? warehouses.filter((w) => String(w.period_id) === String(curP.id)) : [];
+    const list = comp ? periodWhs.filter((w) => String(w.company_id) === String(comp.id)) : [];
 
-      <section class="hero">
-        <div>
-          <span class="hero-chip">انبارشمار ۲ · کاملاً جدا از نسخه ۱</span>
-          <h1>${esc(comp ? comp.name : "انتخاب شرکت")}</h1>
-          <p>دوره فعال: <b>${esc(period ? period.name : "تعریف نشده")}</b> ${period?.is_closed ? " (بسته)" : ""} · کاربر: <b>${esc(state.session.name)}</b> (${isAdmin() ? "مدیر" : "شمارشگر"})</p>
-        </div>
-        ${isAdmin() ? `
-          <div class="actions">
-            <button type="button" class="small" id="broadcastBtn">ارسال اعلان</button>
-            <button type="button" class="small" id="refCatalogBtn">فهرست مرجع ${esc(comp?.name || "")}</button>
-          </div>
-        ` : ""}
-      </section>
+    const cards = comp
+      ? list.map((w) => {
+          const st = getCachedWhStats(w);
+          return `<button type="button" class="card choice warehouse-card" data-open-warehouse="${esc(w.id)}"><span class="choice-symbol" aria-hidden="true">${uiIcon(w.is_onsite ? "onsite" : "warehouse")}</span><span class="choice-details"><span class="tile-caption">${esc(curP?.name || "")}${curP?.is_closed ? " · بسته" : ""}</span><strong>${esc(w.name)}</strong><small>${w.is_onsite ? "پای کار · " : ""}${fmt(w.product_count || 0)} قلم کالا</small><small class="local-note">${w.is_onsite ? "شمارش از مرجع شرکت · زنده" : w.product_count ? "آماده شمارش زنده (Realtime)" : "در انتظار فایل اکسل مدیر"}</small><span class="wh-progress-row"><span class="wh-progress"><span class="wh-progress-fill" data-wh-fill="${esc(w.id)}" style="width:${st.percent || 0}%"></span></span><span class="wh-stats-pill${st.percent >= 100 && st.total > 0 ? " done" : ""}" role="button" tabindex="0" data-wh-stats="${esc(w.id)}">📊 ${fmt(st.percent || 0)}٪ · آمار زنده</span></span></span><span class="arrow" aria-hidden="true">${uiIcon("arrow")}</span></button>`;
+        }).join("")
+      : companies.map((c) => {
+          const logo = companyLogoUrl(c);
+          const cnt = periodWhs.filter((w) => String(w.company_id) === String(c.id)).length;
+          return `<button type="button" class="card choice company-card" data-company="${esc(c.id)}">${logo ? `<img class="company-logo" src="${logo}" alt="${esc(c.name)}">` : `<span class="choice-symbol" aria-hidden="true">${uiIcon("company")}</span>`}<span class="choice-details"><span class="tile-caption">انتخاب شرکت</span><strong>${esc(c.name)}</strong><small>${fmt(cnt)} انبار ثبت‌شده</small></span><span class="arrow" aria-hidden="true">${uiIcon("arrow")}</span></button>`;
+        }).join("");
 
-      <div class="panel">
-        <div class="company-tabs">
-          ${state.companies.map((c) => `
-            <button type="button" class="company-tab ${c.id === state.selectedCompanyId ? "active" : ""}" data-company="${c.id}">
-              ${esc(c.name)}
-            </button>
-          `).join("")}
-        </div>
-        <div class="period-row">
-          <label for="periodSelect" style="margin:0;white-space:nowrap">دوره انبارگردانی:</label>
-          <select id="periodSelect">
-            ${state.periods.length
-              ? state.periods.map((p) => `<option value="${p.id}" ${p.id === state.selectedPeriodId ? "selected" : ""}>${esc(p.name)}${p.is_closed ? " (بسته)" : ""}</option>`).join("")
-              : `<option value="">هنوز دوره‌ای ساخته نشده</option>`}
-          </select>
-          ${isAdmin() ? `
-            <button type="button" class="small primary" id="newPeriodBtn">دوره جدید</button>
-            ${period ? `<button type="button" class="small" id="togglePeriodBtn">${period.is_closed ? "بازگشایی دوره" : "بستن دوره"}</button>` : ""}
-            ${period ? `<button type="button" class="small primary" id="newWarehouseBtn">+ انبار جدید</button>` : ""}
-          ` : ""}
-        </div>
-      </div>
+    const totalItems = periodWhs.reduce((sum, w) => sum + (w.product_count || 0), 0);
+    const openPeriods = periods.filter((p) => !p.is_closed).length;
 
-      ${!period ? `
-        <div class="empty">
-          ${isAdmin() ? "برای شروع، روی دکمه «دوره جدید» بزنید." : "هنوز دوره انبارگردانی توسط مدیر تعریف نشده است."}
-        </div>
-      ` : whs.length === 0 ? `
-        <div class="empty">
-          برای <b>${esc(comp?.name || "")}</b> در دوره <b>${esc(period.name)}</b> هنوز انباری تعریف نشده است.
-          ${isAdmin() ? `<div style="margin-top:12px"><button type="button" class="primary" id="newWarehouseEmptyBtn">+ ساخت اولین انبار</button></div>` : ""}
-        </div>
-      ` : `
-        <div class="wh-grid">
-          ${whs.map((w) => {
-            const st = statsCache.get(w.id) || { total: w.product_count || 0, counted: 0, remaining: w.product_count || 0, percent: 0 };
-            return `
-              <div class="wh-card">
-                <div class="wh-card-top">
-                  <div>
-                    <h3>${esc(w.name)}</h3>
-                    <div class="muted">${fmtNum(w.product_count || 0)} قلم کالا ${w.file_name ? `· ${esc(w.file_name)}` : ""}</div>
-                  </div>
-                  <div class="actions" style="gap:4px">
-                    ${w.is_onsite ? `<span class="tag-pill onsite">پای کار</span>` : ""}
-                    ${period.is_closed ? `<span class="tag-pill closed">بسته</span>` : `<span class="tag-pill">زنده</span>`}
-                  </div>
-                </div>
-                <div data-wh-stats="${w.id}">${statsMiniHtml(st)}</div>
-                <div class="wh-card-foot">
-                  <button type="button" class="primary" data-open-wh="${w.id}">ورود به شمارش</button>
-                  <button type="button" class="small" data-stats-wh="${w.id}">آمار لحظه‌ای</button>
-                  ${isAdmin() ? `<button type="button" class="small" data-import-wh="${w.id}">آپلود اکسل</button>` : ""}
-                  <button type="button" class="small" data-export-wh="${w.id}">خروجی اکسل</button>
-                </div>
-              </div>
-            `;
-          }).join("")}
-        </div>
-      `}
+    const periodPanel = `<section class="period-panel"><div class="period-caption"><div><strong>دوره انبارگردانی</strong><small>انتخاب دوره فعال یا مشاهده سوابق دوره‌های گذشته</small></div></div><div class="period-bar"><select id="homePeriodSelect">${periods.length ? periods.map((p) => `<option value="${esc(p.id)}" ${curP && String(p.id) === String(curP.id) ? "selected" : ""}>${esc(p.name)}${p.is_closed ? " (بسته)" : " (باز)"}</option>`).join("") : `<option value="">هنوز دوره‌ای ساخته نشده</option>`}</select>${admin ? `<button type="button" id="homeNewPeriod">+ دوره جدید</button>${curP && !curP.is_closed ? `<button type="button" id="homeClosePeriod" class="danger">بستن همین دوره</button>` : curP ? `<button type="button" id="homeReopenPeriod">بازکردن دوره</button>` : ""}` : ""}</div></section>`;
 
-      <div class="footer-note">انبارشمار ۲ · دیتابیس اختصاصی Supabase (بسپار شیمی و سپید شیمی کاملاً تفکیک‌شده)</div>
-    `;
+    const kpiPanel = !comp ? `<section class="kpi-grid"><div class="kpi-card"><b>${fmt(periodWhs.length)}</b><span>انبارهای دوره</span></div><div class="kpi-card"><b>${fmt(totalItems)}</b><span>اقلام ثبت‌شده</span></div><div class="kpi-card"><b>${fmt(openPeriods)}</b><span>دوره‌های باز</span></div></section>` : "";
 
-    // Bind events
+    const adminToolbar = admin && !comp
+      ? `<div class="admin-toolbar"><button type="button" id="homeOnsiteBoth">+ انبار پای کار هر دو شرکت</button>${curP ? `<button type="button" id="homeExportPeriod">خروجی کل این دوره</button>` : ""}</div>`
+      : admin && comp && curP
+      ? `<div class="admin-toolbar"><button type="button" class="primary" id="homeAddWh">+ افزودن انبار</button></div>`
+      : "";
+
+    $("homeContent").innerHTML = `${comp ? `<div class="breadcrumb"><button type="button" class="plain" id="backCompaniesBtn">شرکت‌ها</button><span>/ ${esc(comp.name)}</span></div>` : ""}<section class="dashboard-hero"><div class="hero-content"><span class="hero-eyebrow">${uiIcon("check")} انبارشمار ۲ · زنده (Supabase)</span><div class="hero-brand-row">${comp && companyLogoUrl(comp) ? `<img class="hero-company-logo" src="${companyLogoUrl(comp)}" alt="${esc(comp.name)}">` : ""}<div><h1>${comp ? esc(comp.name) : "داده‌های انبار، در یک نگاه."}</h1><p>${comp ? "انبار موردنظر را انتخاب کنید و شمارش زنده را ادامه دهید." : "مدیریت دقیق شمارش لحظه‌ای، خروجی اکسل و دوره‌های انبارگردانی برای هر دو شرکت."}</p></div></div>${comp ? "" : inventoryCues}</div><div class="hero-ornament" aria-hidden="true"><span></span><span></span></div></section>${periodPanel}${kpiPanel}${comp ? referencePanelHtml(comp) : ""}<section class="selection-block"><div class="topline"><div><p class="eyebrow">${comp ? "مرحلهٔ ۲ از ۲" : "مرحلهٔ ۱ از ۲"}</p><h2>${comp ? "انتخاب انبار" : "انتخاب شرکت"}</h2></div>${adminToolbar}</div><div class="grid">${cards}</div>${!cards ? `<div class="empty">${comp ? "هنوز انباری برای این شرکت در این دوره وجود ندارد." : "شرکتی یافت نشد."}</div>` : ""}</section>`;
+
+    if ($("backCompaniesBtn")) $("backCompaniesBtn").onclick = () => { homeCompany = ""; renderHome(); };
+    if ($("homePeriodSelect")) $("homePeriodSelect").onchange = (e) => {
+      selectedPeriodId = e.target.value;
+      localStorage.setItem(PERIOD_KEY, selectedPeriodId);
+      renderHome();
+    };
+    if ($("homeNewPeriod")) $("homeNewPeriod").onclick = guard(createPeriod);
+    if ($("homeClosePeriod")) $("homeClosePeriod").onclick = guard(closePeriodModal);
+    if ($("homeReopenPeriod")) $("homeReopenPeriod").onclick = guard(reopenCurrentPeriod);
+    if ($("homeOnsiteBoth")) $("homeOnsiteBoth").onclick = guard(createOnsiteBoth);
+    if ($("homeExportPeriod")) $("homeExportPeriod").onclick = guard(exportPeriodCsv);
+    if ($("homeAddWh")) $("homeAddWh").onclick = () => openAddWarehouseModal(comp, curP);
+    if ($("importReference")) $("importReference").onclick = guard(() => importReferenceExcel(comp));
+
     document.querySelectorAll("[data-company]").forEach((btn) => {
-      btn.onclick = () => {
-        state.selectedCompanyId = btn.dataset.company;
-        savePrefs();
-        renderHome();
+      btn.onclick = () => { homeCompany = btn.dataset.company; renderHome(); };
+    });
+    document.querySelectorAll("[data-open-warehouse]").forEach((btn) => {
+      btn.onclick = (e) => {
+        if (e.target.closest("[data-wh-stats]")) return;
+        const w = warehouses.find((x) => x.id === btn.dataset.openWarehouse);
+        if (w) openWarehouse(w);
+      };
+    });
+    document.querySelectorAll("[data-wh-stats]").forEach((pill) => {
+      pill.onclick = (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        openWhStatsModal(pill.dataset.whStats);
       };
     });
 
-    const periodSel = $("#periodSelect");
-    if (periodSel) {
-      periodSel.onchange = () => {
-        state.selectedPeriodId = periodSel.value;
-        savePrefs();
-        renderHome();
-      };
+    if (comp && list.length) {
+      list.forEach((w) => fetchWhStats(w.id));
     }
+  }
 
-    if ($("#newPeriodBtn")) $("#newPeriodBtn").onclick = openNewPeriodModal;
-    if ($("#togglePeriodBtn")) $("#togglePeriodBtn").onclick = toggleCurrentPeriod;
-    if ($("#newWarehouseBtn")) $("#newWarehouseBtn").onclick = openNewWarehouseModal;
-    if ($("#newWarehouseEmptyBtn")) $("#newWarehouseEmptyBtn").onclick = openNewWarehouseModal;
-    if ($("#broadcastBtn")) $("#broadcastBtn").onclick = openBroadcastModal;
-    if ($("#refCatalogBtn")) $("#refCatalogBtn").onclick = openRefCatalogModal;
-    if ($("#clearBroadcastBtn")) {
-      $("#clearBroadcastBtn").onclick = async () => {
-        if (!bc) return;
-        const { error } = await sb.from("broadcasts").delete().eq("id", bc.id);
-        if (error) return notify(error.message, "error");
-        await loadBroadcasts();
-        renderHome();
-      };
-    }
-
-    document.querySelectorAll("[data-open-wh]").forEach((btn) => {
-      btn.onclick = () => {
-        const wh = state.warehouses.find((w) => w.id === btn.dataset.openWh);
-        if (wh) {
-          state.currentWarehouse = wh;
-          state.search = "";
-          state.statusFilter = "all";
-          loadWarehouseData(wh.id);
+  async function openWarehouse(w) {
+    current = w;
+    $("startup").hidden = true;
+    modal("در حال بازکردن انبار…", `<p class="hint">در حال دریافت زنده فهرست کالاها و شمارش‌های «${esc(w.name)}»…</p>`);
+    try {
+      const [prods, ents, refs] = await Promise.all([
+        fetchAllRows("products", "warehouse_id", w.id, "source_row"),
+        fetchAllRows("count_entries", "warehouse_id", w.id, "created_at"),
+        fetchAllRows("reference_items", "company_id", w.company_id, "name")
+      ]);
+      products = prods;
+      entries = ents;
+      refItems = refs;
+      // merge queued offline entries
+      const queued = await queueAll();
+      for (const q of queued) {
+        if (q.type === "upsert_entry" && q.payload.warehouse_id === w.id) {
+          const i = entries.findIndex((e) => e.id === q.payload.id);
+          if (i >= 0) entries[i] = q.payload; else entries.push(q.payload);
         }
-      };
-    });
-
-    document.querySelectorAll("[data-stats-wh]").forEach((btn) => {
-      btn.onclick = () => openWarehouseStatsModal(btn.dataset.statsWh);
-    });
-
-    document.querySelectorAll("[data-import-wh]").forEach((btn) => {
-      btn.onclick = () => {
-        const wh = state.warehouses.find((w) => w.id === btn.dataset.importWh);
-        if (wh) openImportExcelModal(wh);
-      };
-    });
-
-    document.querySelectorAll("[data-export-wh]").forEach((btn) => {
-      btn.onclick = () => {
-        const wh = state.warehouses.find((w) => w.id === btn.dataset.exportWh);
-        if (wh) exportWarehouseExcel(wh);
-      };
-    });
-
-    // Fetch live stats for all visible warehouses
-    whs.forEach((w) => fetchWarehouseStats(w.id, true));
+      }
+      closeModal();
+      showTab("count");
+    } catch (err) {
+      closeModal();
+      toast("خطا در بازکردن انبار: " + err.message);
+    }
   }
 
-  // Warehouse Counting View
-  function getProductEntries(productId, round = null) {
-    return state.entries.filter(
-      (e) => e.product_id === productId && (round === null || Number(e.round) === Number(round))
-    );
+  // --- Counting Logic ---
+  function entriesFor(pid, r = round) {
+    return entries.filter((e) => e.product_id === pid && Number(e.round) === Number(r));
   }
-
-  function sumMilli(list) {
+  function totalMilli(pid, r = round) {
+    const list = entriesFor(pid, r);
+    if (!list.length) return null;
     return list.reduce((s, e) => s + Number(e.qty_milli || 0), 0);
   }
-
-  function renderWarehouseView(preserveFocus = false) {
-    const wh = state.currentWarehouse;
-    if (!wh) return renderHome();
-    const activeId = preserveFocus ? document.activeElement?.id : null;
-    const selStart = preserveFocus && document.activeElement?.selectionStart;
-
-    const roundEntries = state.entries.filter((e) => Number(e.round) === Number(state.round));
-    const totalsByProd = new Map();
-    for (const e of roundEntries) {
-      totalsByProd.set(e.product_id, (totalsByProd.get(e.product_id) || 0) + Number(e.qty_milli || 0));
-    }
-
-    const q = normText(state.search);
-    const filtered = state.products.filter((p) => {
-      const hasCount = totalsByProd.has(p.id);
-      if (state.statusFilter === "counted" && !hasCount) return false;
-      if (state.statusFilter === "uncounted" && hasCount) return false;
-      if (!q) return true;
-      return (
-        normText(p.name).includes(q) ||
-        normText(p.code).includes(q) ||
-        normText(p.tag).includes(q)
-      );
-    });
-
-    const totalCount = state.products.length;
-    const countedCount = totalsByProd.size;
-    const remCount = Math.max(0, totalCount - countedCount);
-    const pct = totalCount > 0 ? Math.round((countedCount / totalCount) * 100) : 0;
-
-    appEl.innerHTML = `
-      <div class="topbar-nav">
-        <div class="actions">
-          <button type="button" class="small" id="backHomeBtn">← بازگشت به انبارها</button>
-          <strong style="font-size:17px;color:var(--navy)">${esc(wh.name)}</strong>
-          ${isPeriodClosed() ? `<span class="tag-pill closed">دوره بسته</span>` : ""}
-        </div>
-        <div class="round-switch" role="group" aria-label="انتخاب دور شمارش">
-          ${[1, 2, 3].map((r) => `<button type="button" data-round="${r}" class="${state.round === r ? "active" : ""}">دور ${fmtNum(r)}</button>`).join("")}
-        </div>
-      </div>
-
-      <div class="kpi-strip">
-        <div class="kpi-box"><b>${fmtNum(totalCount)}</b><span>کل اقلام</span></div>
-        <div class="kpi-box"><b>${fmtNum(countedCount)}</b><span>شمارش‌شده (دور ${fmtNum(state.round)})</span></div>
-        <div class="kpi-box"><b>${fmtNum(remCount)}</b><span>باقی‌مانده</span></div>
-        <div class="kpi-box"><b>${fmtNum(pct)}٪</b><span>پیشرفت</span></div>
-      </div>
-
-      <div class="toolbar">
-        <input id="searchInput" type="search" placeholder="جستجو با نام کالا، کد کالا یا شماره تگ…" value="${esc(state.search)}" />
-        <select id="statusFilter">
-          <option value="all" ${state.statusFilter === "all" ? "selected" : ""}>همه اقلام</option>
-          <option value="uncounted" ${state.statusFilter === "uncounted" ? "selected" : ""}>باقی‌مانده</option>
-          <option value="counted" ${state.statusFilter === "counted" ? "selected" : ""}>شمارش‌شده</option>
-        </select>
-        <button type="button" class="primary" id="addFromRefBtn">+ از فهرست مرجع</button>
-      </div>
-
-      <div class="actions" style="margin-bottom:12px">
-        <button type="button" class="small" id="whStatsBtn">آمار شمارشگران</button>
-        ${isAdmin() ? `<button type="button" class="small" id="whImportBtn">آپلود فایل اکسل</button>` : ""}
-        <button type="button" class="small" id="whExportBtn">خروجی اکسل</button>
-        <span class="muted" style="margin-right:auto">نمایش ${fmtNum(Math.min(filtered.length, 200))} از ${fmtNum(filtered.length)} قلم</span>
-      </div>
-
-      ${filtered.length === 0 ? `
-        <div class="empty">کالایی با این جستجو/فیلتر پیدا نشد.</div>
-      ` : `
-        <div class="product-list">
-          ${filtered.slice(0, 200).map((p) => {
-            const m = totalsByProd.get(p.id);
-            const counted = m !== undefined;
-            return `
-              <button type="button" class="product-row" data-prod="${p.id}">
-                <div class="product-info">
-                  <h4>${esc(p.name)}</h4>
-                  <div class="product-meta">
-                    ${p.code ? `<span>کد: <b class="ltr">${esc(p.code)}</b></span>` : ""}
-                    ${p.tag ? `<span>تگ: <b class="ltr">${esc(p.tag)}</b></span>` : ""}
-                    ${p.system_stock ? `<span>موجودی سیستم: <b class="ltr">${esc(p.system_stock)}</b></span>` : ""}
-                    ${p.is_reference ? `<span class="tag-pill">مرجع</span>` : ""}
-                  </div>
-                </div>
-                <span class="count-badge ${counted ? "" : "uncounted"}">${counted ? fmtMilli(m) : "ثبت نشده"}</span>
-              </button>
-            `;
-          }).join("")}
-        </div>
-      `}
-    `;
-
-    $("#backHomeBtn").onclick = () => renderHome();
-    $("#whStatsBtn").onclick = () => openWarehouseStatsModal(wh.id);
-    if ($("#whImportBtn")) $("#whImportBtn").onclick = () => openImportExcelModal(wh);
-    $("#whExportBtn").onclick = () => exportWarehouseExcel(wh);
-    $("#addFromRefBtn").onclick = () => openAddFromRefModal(wh);
-
-    document.querySelectorAll("[data-round]").forEach((btn) => {
-      btn.onclick = () => {
-        state.round = Number(btn.dataset.round);
-        savePrefs();
-        renderWarehouseView();
-      };
-    });
-
-    const searchInput = $("#searchInput");
-    searchInput.oninput = () => {
-      state.search = searchInput.value;
-      renderWarehouseView(true);
-    };
-    $("#statusFilter").onchange = (e) => {
-      state.statusFilter = e.target.value;
-      renderWarehouseView();
-    };
-
-    document.querySelectorAll("[data-prod]").forEach((btn) => {
-      btn.onclick = () => openCountModal(btn.dataset.prod);
-    });
-
-    if (activeId === "searchInput" && searchInput) {
-      searchInput.focus();
-      try {
-        if (typeof selStart === "number") searchInput.setSelectionRange(selStart, selStart);
-      } catch {}
+  function discrepancyInfo(pid, r = round, addMilli = 0) {
+    const p = products.find((x) => x.id === pid);
+    if (!p) return null;
+    const sysMilli = parseStockMilli(p.system_stock);
+    if (sysMilli === null) return null;
+    const base = totalMilli(pid, r);
+    if (base === null && addMilli === 0) return { sysMilli, countedMilli: null, diffMilli: null, match: false, hasCount: false };
+    const countedMilli = (base || 0) + addMilli;
+    const diffMilli = countedMilli - sysMilli;
+    return { sysMilli, countedMilli, diffMilli, match: diffMilli === 0, hasCount: true };
+  }
+  function updateStockMatchBox(pid) {
+    const box = $("stockMatchBox");
+    if (!box || !pid) return;
+    const add = tryQty($("quantity")?.value);
+    const info = discrepancyInfo(pid, round, add === null ? 0 : add);
+    if (!info || !info.hasCount) { box.hidden = true; box.className = "match-box"; box.textContent = ""; return; }
+    box.hidden = false;
+    if (info.match) {
+      box.className = "match-box ok";
+      box.textContent = "✓ فاقد مغایرت (مطابق موجودی سیستم: " + fmt(info.sysMilli / 1000) + ")";
+    } else {
+      const lbl = info.diffMilli > 0 ? "اضافه +" : "کسری -";
+      box.className = "match-box diff";
+      box.textContent = "مغایرت: " + lbl + fmt(Math.abs(info.diffMilli) / 1000) + " · جمع شمارش: " + fmt(info.countedMilli / 1000) + " از " + fmt(info.sysMilli / 1000);
     }
   }
 
-  // Count Modal
-  function buildEntriesHtml(productId) {
-    const entries = getProductEntries(productId, state.round);
-    if (!entries.length) return `<p class="muted">هنوز ثبتی در دور ${fmtNum(state.round)} برای این کالا انجام نشده است.</p>`;
-    return entries.slice().reverse().map((e) => {
-      const canEdit = isAdmin() || e.operator === state.session.name;
-      return `
-        <div class="entry-item">
-          <div>
-            <span class="entry-qty">${fmtMilli(e.qty_milli)}</span>
-            <small>${esc(e.operator)} · ${fmtTime(e.updated_at || e.created_at)} ${e.revision > 1 ? `(ویرایش ${fmtNum(e.revision - 1)})` : ""}</small>
-          </div>
-          <div class="actions" style="gap:5px">
-            ${canEdit && !isPeriodClosed() ? `<button type="button" class="small" data-edit-entry="${e.id}">ویرایش</button>` : ""}
-            ${isAdmin() && !isPeriodClosed() ? `<button type="button" class="small" data-move-entry="${e.id}">انتقال</button>` : ""}
-            ${isAdmin() && !isPeriodClosed() ? `<button type="button" class="small danger" data-del-entry="${e.id}">حذف</button>` : ""}
-          </div>
-        </div>
-      `;
+  function renderCount() {
+    if (!current) return;
+    const empty = products.length === 0;
+    $("emptyCatalog").hidden = !empty;
+    $("countTools").hidden = empty;
+    $("productCount").textContent = fmt(products.length);
+    const localCount = entries.filter((e) => Number(e.round) === round && e.device_id === deviceId).length;
+    $("localCount").textContent = fmt(localCount);
+    $("pendingCount").textContent = fmt(pendingCount);
+    $("round").value = String(round);
+    const mode = $("searchMode").value;
+    $("search").placeholder = mode === "tag" ? "شماره تگ…" : mode === "code" ? "کد کالا…" : "نام کالا…";
+    renderSearch();
+    renderRecent();
+  }
+
+  function searchProducts(q, mode) {
+    const nq = norm(q);
+    const iq = ident(q);
+    if (!nq) return [];
+    if (mode === "tag") {
+      const exact = products.filter((p) => ident(p.tag) === iq);
+      return exact.length ? exact : products.filter((p) => ident(p.tag).includes(iq));
+    }
+    if (mode === "code") return products.filter((p) => ident(p.code).includes(iq));
+    return products.filter((p) => norm(p.name).includes(nq) || ident(p.code).includes(iq) || ident(p.tag).includes(iq));
+  }
+
+  function renderSearch() {
+    const q = $("search").value.trim();
+    if (!q) {
+      $("results").innerHTML = '<p class="empty">شماره تگ، کد یا نام کالا را جست‌وجو کنید.</p>';
+      return;
+    }
+    const found = searchProducts(q, $("searchMode").value);
+    $("results").innerHTML = found.slice(0, 40).map((p) => {
+      const tot = totalMilli(p.id, round);
+      const info = discrepancyInfo(p.id, round, 0);
+      const badgeCls = info?.match ? "match" : tot === null ? "uncounted" : "";
+      const badgeTxt = info?.match
+        ? "✓ فاقد مغایرت · " + fmt((tot || 0) / 1000)
+        : tot === null
+        ? "شمارش نشده"
+        : "جمع: " + fmt(tot / 1000) + (info ? " · سیستم: " + fmt(info.sysMilli / 1000) : "");
+      return `<button type="button" class="product" data-pick="${esc(p.id)}"><div><h3>${esc(p.name)}</h3><div class="meta"><span>تگ: <code>${esc(p.tag || "—")}</code></span><span>کد: <code>${esc(p.code || "—")}</code></span>${p.system_stock !== "" ? `<span>موجودی: <code>${esc(p.system_stock)}</code></span>` : ""}</div><span class="count-badge ${badgeCls}">${badgeTxt}</span></div><span class="arrow" aria-hidden="true">${uiIcon("arrow")}</span></button>`;
+    }).join("") || '<p class="empty">کالایی پیدا نشد.</p>';
+    if (found.length > 40) $("results").insertAdjacentHTML("beforeend", '<p class="hint">۴۰ نتیجه اول؛ عبارت دقیق‌تری وارد کنید.</p>');
+    document.querySelectorAll("[data-pick]").forEach((btn) => {
+      btn.onclick = () => countModal(btn.dataset.pick);
+    });
+  }
+
+  function renderRecent() {
+    const seen = new Set();
+    const rec = [];
+    const sorted = entries.filter((e) => Number(e.round) === round).slice().sort((a, b) => new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at));
+    for (const e of sorted) {
+      if (seen.has(e.product_id)) continue;
+      const p = products.find((x) => x.id === e.product_id);
+      if (!p) continue;
+      seen.add(e.product_id);
+      rec.push({ p, e, tot: totalMilli(p.id, round) || 0 });
+      if (rec.length >= 3) break;
+    }
+    $("recent").innerHTML = rec.map(({ p, e, tot }) => `
+      <button type="button" class="recent-card" data-recent="${esc(p.id)}">
+        <strong>${esc(p.name)}</strong>
+        <small>تگ: ${esc(p.tag || "—")} · جمع: ${fmt(tot / 1000)}</small>
+        <small class="hint">${esc(e.operator)} · ${fmtTime(e.updated_at || e.created_at)}</small>
+      </button>
+    `).join("") || '<p class="hint">هنوز کالایی در این نوبت شمارش نشده است.</p>';
+    $("recentInfo").textContent = rec.length ? "به‌صورت زنده از همه شمارشگرها به‌روزرسانی می‌شود." : "";
+    document.querySelectorAll("[data-recent]").forEach((btn) => {
+      btn.onclick = () => countModal(btn.dataset.recent);
+    });
+  }
+
+  // --- Count Modal (exact AnbarShomar 1 features + built-in calculator!) ---
+  function renderModalEntries(pid) {
+    const list = entriesFor(pid, round).slice().sort((a, b) => new Date(b.updated_at || b.created_at) - new Date(a.updated_at || a.created_at));
+    const tot = totalMilli(pid, round);
+    if ($("tagSharedTotal")) {
+      $("tagSharedTotal").innerHTML = `<div class="shared-total"><span>جمع کل این تگ (همه شمارشگرها · نوبت ${fmt(round)}):</span> <b>${tot === null ? "۰" : fmt(tot / 1000)}</b></div>`;
+    }
+    if (!$("entryList")) return;
+    if (!list.length) {
+      $("entryList").innerHTML = '<p class="hint">هنوز شمارشی در این نوبت ثبت نشده است.</p>';
+      return;
+    }
+    $("entryList").innerHTML = list.map((e) => {
+      const canEdit = !isCurrentClosed() && (canManage() || e.operator === profile.name);
+      return `<div class="entry"><div class="row"><strong>${fmt(e.qty_milli / 1000)}</strong><span>${esc(e.operator)} · ${fmtTime(e.updated_at || e.created_at)}${e.revision > 1 ? ` · ویرایش ${fmt(e.revision - 1)}` : ""}</span></div>${canEdit ? `<div class="entry-actions"><button type="button" class="plain" data-edit-id="${esc(e.id)}">اصلاح</button>${canManage() ? `<button type="button" class="plain" data-move-id="${esc(e.id)}">🔄 تغییر کالا</button><button type="button" class="plain danger" data-del-id="${esc(e.id)}">حذف</button>` : ""}</div>` : ""}<div id="edit-${esc(e.id)}"></div></div>`;
     }).join("");
-  }
 
-  function refreshModalEntries(productId) {
-    const totalEl = $("#modalTotal");
-    const box = $("#modalEntriesBox");
-    if (totalEl) totalEl.textContent = fmtMilli(sumMilli(getProductEntries(productId, state.round)));
-    if (box) {
-      box.innerHTML = buildEntriesHtml(productId);
-      bindEntryButtons(productId);
-    }
-  }
-
-  function bindEntryButtons(productId) {
-    modalBody.querySelectorAll("[data-edit-entry]").forEach((btn) => {
-      btn.onclick = () => openEditEntryModal(btn.dataset.editEntry, productId);
+    $("entryList").querySelectorAll("[data-edit-id]").forEach((b) => {
+      b.onclick = () => openInlineEdit(b.dataset.editId);
     });
-    modalBody.querySelectorAll("[data-move-entry]").forEach((btn) => {
-      btn.onclick = () => openReassignEntryModal(btn.dataset.moveEntry);
+    $("entryList").querySelectorAll("[data-move-id]").forEach((b) => {
+      b.onclick = () => reassignEntryModal(b.dataset.moveId);
     });
-    modalBody.querySelectorAll("[data-del-entry]").forEach((btn) => {
-      btn.onclick = async () => {
-        const entryId = btn.dataset.delEntry;
-        if (!confirm("این ردیف شمارش حذف شود؟")) return;
-        const { error } = await sb.from("count_entries").delete().eq("id", entryId);
-        if (error) return notify("خطا در حذف: " + error.message, "error");
-        state.entries = state.entries.filter((e) => e.id !== entryId);
-        renderWarehouseView();
-        refreshModalEntries(productId);
-        notify("حذف شد.", "ok");
-      };
+    $("entryList").querySelectorAll("[data-del-id]").forEach((b) => {
+      b.onclick = guard(async () => {
+        const eid = b.dataset.delId;
+        if (!confirm("این ثبت شمارش حذف شود؟")) return;
+        const { error } = await sb.from("count_entries").delete().eq("id", eid);
+        if (error) throw error;
+        entries = entries.filter((x) => x.id !== eid);
+        renderCount();
+        renderModalEntries(pid);
+        updateStockMatchBox(pid);
+        toast("حذف شد.", "ok");
+      });
     });
   }
 
-  function openCountModal(productId) {
-    const p = state.products.find((x) => x.id === productId);
-    if (!p) return;
-    state.modalProductId = productId;
-    const total = sumMilli(getProductEntries(productId, state.round));
-    const closed = isPeriodClosed();
-
-    openModal(`
-      <div class="dialog-head">
-        <h3>${esc(p.name)}</h3>
-        <button type="button" class="small" id="closeModalBtn">بستن</button>
-      </div>
-      <div class="product-meta">
-        ${p.code ? `<span>کد: <b class="ltr">${esc(p.code)}</b></span>` : ""}
-        ${p.tag ? `<span>تگ: <b class="ltr">${esc(p.tag)}</b></span>` : ""}
-        ${p.system_stock ? `<span>موجودی سیستم: <b class="ltr">${esc(p.system_stock)}</b></span>` : ""}
-        <span class="tag-pill">دور ${fmtNum(state.round)}</span>
-      </div>
-      <div class="total-line">
-        <span>جمع شمارش‌شده این دور:</span>
-        <strong id="modalTotal">${fmtMilli(total)}</strong>
-      </div>
-      ${closed ? `<p class="muted" style="color:var(--err-ink)">این دوره بسته است و امکان ثبت جدید وجود ندارد.</p>` : `
-        <form id="countForm">
-          <label for="qtyInput">مقدار شمارش جدید (به جمع اضافه می‌شود)</label>
-          <input id="qtyInput" class="qty-input" type="text" inputmode="decimal" placeholder="0" autocomplete="off" />
-          <button type="submit" id="saveCountBtn" class="primary" style="width:100%;min-height:50px">ثبت شمارش</button>
-        </form>
-      `}
-      ${isAdmin() && p.is_reference && !closed ? `
-        <div style="margin-top:10px">
-          <button type="button" class="small danger" id="delRefProdBtn">حذف این کالای مرجع از انبار</button>
-        </div>
-      ` : ""}
-      <div class="entry-list">
-        <label style="margin-bottom:6px">ریز ثبت‌های دور ${fmtNum(state.round)}</label>
-        <div id="modalEntriesBox">${buildEntriesHtml(productId)}</div>
-      </div>
-    `);
-
-    $("#closeModalBtn").onclick = closeModal;
-    bindEntryButtons(productId);
-
-    if ($("#delRefProdBtn")) {
-      $("#delRefProdBtn").onclick = async () => {
-        if (!confirm("این کالای اضافه‌شده از مرجع (و شمارش‌های آن) از انبار حذف شود؟")) return;
-        const { error } = await sb.from("products").delete().eq("id", p.id);
-        if (error) return notify(error.message, "error");
-        state.products = state.products.filter((x) => x.id !== p.id);
-        state.entries = state.entries.filter((e) => e.product_id !== p.id);
-        closeModal();
-        renderWarehouseView();
-        notify("کالای مرجع حذف شد.", "ok");
-      };
-    }
-
-    const qtyInput = $("#qtyInput");
-    if (qtyInput) {
-      setTimeout(() => qtyInput.focus({ preventScroll: true }), 60);
-      $("#countForm").onsubmit = async (e) => {
-        e.preventDefault();
-        if (state.busy) return;
-        const milli = parseQtyMilli(qtyInput.value);
-        if (milli === null) return notify("مقدار عددی معتبر وارد کنید.", "error");
-        state.busy = true;
-        $("#saveCountBtn").disabled = true;
-
-        const now = new Date().toISOString();
-        const payload = {
-          id: makeUuid(),
-          warehouse_id: state.currentWarehouse.id,
-          company_id: state.selectedCompanyId,
-          product_id: p.id,
-          round: state.round,
-          qty_milli: milli,
-          operator: state.session.name,
-          device_id: state.deviceId,
-          revision: 1,
-          changes: [{ by: state.session.name, at: now, action: "create", qty_milli: milli }],
-          created_at: now,
-          updated_at: now
-        };
-
-        try {
-          // Optimistic update immediately
-          state.entries.push(payload);
-          qtyInput.value = "";
-          qtyInput.blur();
-          refreshModalEntries(p.id);
-          renderWarehouseView();
-
-          if (navigator.onLine) {
-            const { error } = await sb.from("count_entries").upsert(payload, { onConflict: "id" });
-            if (error) {
-              await queuePut({ id: payload.id, type: "upsert_entry", payload });
-              await refreshPendingCount();
-              notify("روی گوشی ذخیره شد؛ پس از پایداری اینترنت ارسال می‌شود.", "ok");
-            } else {
-              notify("ثبت زنده انجام شد.", "ok");
-            }
-          } else {
-            await queuePut({ id: payload.id, type: "upsert_entry", payload });
-            await refreshPendingCount();
-            notify("آفلاین روی گوشی ذخیره شد.", "ok");
-          }
-        } finally {
-          state.busy = false;
-          if ($("#saveCountBtn")) $("#saveCountBtn").disabled = false;
-        }
-      };
-    }
-  }
-
-  function openEditEntryModal(entryId, productId) {
-    const entry = state.entries.find((e) => e.id === entryId);
-    if (!entry) return;
-    openModal(`
-      <div class="dialog-head">
-        <h3>ویرایش مقدار شمارش</h3>
-        <button type="button" class="small" id="backCountBtn">بازگشت</button>
-      </div>
-      <form id="editEntryForm">
-        <label for="editQtyInput">مقدار جدید (قبلی: ${fmtMilli(entry.qty_milli)})</label>
-        <input id="editQtyInput" class="qty-input" type="text" inputmode="decimal" value="${Number(entry.qty_milli) / 1000}" />
-        <button type="submit" class="primary" style="width:100%">ذخیره ویرایش</button>
-      </form>
-    `);
-    $("#backCountBtn").onclick = () => openCountModal(productId);
-    $("#editEntryForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const milli = parseQtyMilli($("#editQtyInput").value);
-      if (milli === null) return notify("مقدار معتبر نیست.", "error");
+  function openInlineEdit(eid) {
+    const e = entries.find((x) => x.id === eid);
+    if (!e) return;
+    const box = $("edit-" + eid);
+    if (!box) return;
+    box.innerHTML = `<label>تعداد اصلاح‌شده<input id="value-${eid}" inputmode="decimal" value="${e.qty_milli / 1000}"></label><div style="display:flex;gap:8px;margin-top:6px"><button type="button" id="correct-${eid}" class="primary" style="flex:1">ذخیرهٔ اصلاح</button>${canManage() ? `<button type="button" id="reassign-${eid}" style="flex:1">🔄 تغییر کالا</button>` : ""}</div>`;
+    $("correct-" + eid).onclick = guard(async () => {
+      const m = qtyMilliFromInput($("value-" + eid).value);
       const now = new Date().toISOString();
-      const changes = Array.isArray(entry.changes) ? entry.changes.slice() : [];
-      changes.push({ by: state.session.name, at: now, action: "edit", from: entry.qty_milli, to: milli });
-      const { error } = await sb
-        .from("count_entries")
-        .update({ qty_milli: milli, revision: (entry.revision || 1) + 1, changes, updated_at: now })
-        .eq("id", entry.id);
-      if (error) return notify("خطا در ویرایش: " + error.message, "error");
-      entry.qty_milli = milli;
-      entry.revision = (entry.revision || 1) + 1;
-      entry.changes = changes;
-      entry.updated_at = now;
-      renderWarehouseView();
-      openCountModal(productId);
-      notify("ویرایش ثبت شد.", "ok");
-    };
+      const ch = Array.isArray(e.changes) ? e.changes.slice() : [];
+      ch.push({ by: profile.name, at: now, action: "edit", from: e.qty_milli, to: m });
+      const { error } = await sb.from("count_entries").update({ qty_milli: m, revision: (e.revision || 1) + 1, changes: ch, updated_at: now }).eq("id", e.id);
+      if (error) throw error;
+      e.qty_milli = m; e.revision = (e.revision || 1) + 1; e.changes = ch; e.updated_at = now;
+      renderCount();
+      renderModalEntries(e.product_id);
+      updateStockMatchBox(e.product_id);
+      toast("اصلاح ثبت شد.", "ok");
+    });
+    if ($("reassign-" + eid)) $("reassign-" + eid).onclick = () => reassignEntryModal(eid);
   }
 
-  function openReassignEntryModal(entryId) {
-    const entry = state.entries.find((e) => e.id === entryId);
-    if (!entry) return;
-    openModal(`
-      <div class="dialog-head">
-        <h3>انتقال شمارش (${fmtMilli(entry.qty_milli)}) به کالای دیگر</h3>
-        <button type="button" class="small" id="cancelMoveBtn">بستن</button>
-      </div>
-      <input id="moveSearch" type="search" placeholder="جستجوی کالای مقصد با نام / کد / تگ…" />
-      <div id="moveResults" class="entry-list" style="max-height:50vh;overflow:auto"></div>
-    `);
-    $("#cancelMoveBtn").onclick = () => openCountModal(entry.product_id);
-    const renderMoveList = () => {
-      const q = normText($("#moveSearch").value);
-      const list = state.products.filter((p) => {
-        if (p.id === entry.product_id) return false;
-        if (!q) return true;
-        return normText(p.name).includes(q) || normText(p.code).includes(q) || normText(p.tag).includes(q);
-      }).slice(0, 40);
-      $("#moveResults").innerHTML = list.map((p) => `
-        <button type="button" class="product-row" data-dest="${p.id}">
-          <div class="product-info">
-            <h4>${esc(p.name)}</h4>
-            <div class="product-meta">کد: ${esc(p.code || "-")} · تگ: ${esc(p.tag || "-")}</div>
-          </div>
-          <span class="tag-pill">انتقال</span>
-        </button>
-      `).join("") || `<p class="muted">کالایی پیدا نشد.</p>`;
+  function countModal(pid) {
+    if (!current) return;
+    const p = products.find((x) => x.id === pid);
+    if (!p) return;
+    selectedProductId = pid;
+    const tot = totalMilli(pid, round);
+    const closed = isCurrentClosed();
 
-      modalBody.querySelectorAll("[data-dest]").forEach((btn) => {
-        btn.onclick = async () => {
+    modal("ثبت شمارش", `
+      <h3 style="margin:0 0 6px;font-size:16px;line-height:1.5">${esc(p.name)}</h3>
+      <div class="meta" style="margin-bottom:8px">
+        <span>کد: <code>${esc(p.code || "—")}</code></span>
+        <span>تگ: <code>${esc(p.tag || "—")}</code></span>
+        ${p.system_stock !== "" ? `<span>سیستم: <b>${esc(p.system_stock)}</b></span>` : ""}
+        <span>جمع نوبت ${fmt(round)}: <b id="modalRoundSum">${tot === null ? "۰" : fmt(tot / 1000)}</b></span>
+      </div>
+      <div id="stockMatchBox" class="match-box" hidden></div>
+      ${closed ? `<p class="error">این دوره بسته است و امکان ثبت شمارش جدید وجود ندارد.</p>` : `
+        <label style="margin-top:4px">تعداد جدید برای افزودن به جمع<input id="quantity" class="quantity" inputmode="decimal" autocomplete="off"></label>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button id="saveCount" type="button" class="primary" style="flex:2;min-height:48px">ثبت شمارش</button>
+          <button id="calcToggle" type="button" class="secondary" style="flex:1;min-height:48px">ماشین‌حساب</button>
+        </div>
+        <div id="calculator" hidden style="margin-top:8px">
+          <div class="calc-screen" id="calcScreen">0</div>
+          <div class="calc">${["7","8","9","/","4","5","6","*","1","2","3","-","C","0",".","+","=","←"].map((x) => `<button type="button" data-calc="${x}">${x}</button>`).join("")}</div>
+          <button id="useCalc" type="button" class="secondary wide">انتقال به تعداد</button>
+        </div>
+      `}
+      <section class="tag-history" style="margin-top:12px">
+        <div class="row"><h2>سوابق شمارش همین تگ</h2><button id="refreshTagHistory" class="plain" type="button">↻ تازه‌سازی</button></div>
+        <div id="tagSharedTotal"></div>
+        <div id="entryList"></div>
+      </section>
+      ${canManage() && p.is_reference && !closed ? `<button type="button" id="deleteRefProduct" class="danger wide" style="margin-top:8px">🗑 حذف این کالا از لیست انبار</button>` : ""}
+    `);
+
+    if ($("saveCount")) $("saveCount").onclick = guard(() => saveCount(p));
+    if ($("quantity")) {
+      $("quantity").oninput = () => updateStockMatchBox(pid);
+      $("quantity").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); saveCount(p).catch((er) => toast(er.message)); } };
+      setTimeout(() => { try { $("quantity")?.focus({ preventScroll: true }); } catch {} }, 60);
+    }
+    if ($("calcToggle")) {
+      $("calcToggle").onclick = () => { $("calculator").hidden = !$("calculator").hidden; };
+      $("calculator").querySelectorAll("[data-calc]").forEach((btn) => {
+        btn.onclick = () => {
+          const k = btn.dataset.calc, sc = $("calcScreen");
+          if (k === "C") sc.textContent = "0";
+          else if (k === "←") sc.textContent = sc.textContent.length > 1 ? sc.textContent.slice(0, -1) : "0";
+          else if (k === "=") { try { sc.textContent = String(Math.round(arithmetic(sc.textContent) * 1000) / 1000); } catch (er) { toast(er.message); } }
+          else sc.textContent = sc.textContent === "0" && /\d/.test(k) ? k : sc.textContent + k;
+        };
+      });
+      $("useCalc").onclick = guard(() => {
+        $("quantity").value = String(Math.round(arithmetic($("calcScreen").textContent) * 1000) / 1000);
+        $("calculator").hidden = true;
+        updateStockMatchBox(pid);
+      });
+    }
+    if ($("refreshTagHistory")) {
+      $("refreshTagHistory").onclick = guard(async () => {
+        entries = await fetchAllRows("count_entries", "warehouse_id", current.id, "created_at");
+        renderCount();
+        renderModalEntries(pid);
+        updateStockMatchBox(pid);
+        toast("به‌روزرسانی شد.", "ok");
+      });
+    }
+    if ($("deleteRefProduct")) {
+      $("deleteRefProduct").onclick = guard(async () => {
+        if (!confirm("این کالای مرجع و شمارش‌های آن از انبار حذف شود؟")) return;
+        const { error } = await sb.from("products").delete().eq("id", p.id);
+        if (error) throw error;
+        products = products.filter((x) => x.id !== p.id);
+        entries = entries.filter((x) => x.product_id !== p.id);
+        closeModal();
+        renderCount();
+        toast("کالا حذف شد.", "ok");
+      });
+    }
+    renderModalEntries(pid);
+    updateStockMatchBox(pid);
+  }
+
+  async function saveCount(p) {
+    if (busy) return toast("در حال ذخیره ثبت قبلی…");
+    const m = qtyMilliFromInput($("quantity").value);
+    busy = true;
+    $("saveCount").disabled = true;
+    const now = new Date().toISOString();
+    const payload = {
+      id: uid(),
+      warehouse_id: current.id,
+      company_id: current.company_id,
+      product_id: p.id,
+      round,
+      qty_milli: m,
+      operator: profile.name,
+      device_id: deviceId,
+      revision: 1,
+      changes: [{ by: profile.name, at: now, action: "create", qty_milli: m }],
+      created_at: now,
+      updated_at: now
+    };
+    try {
+      entries.push(payload);
+      $("quantity").value = "";
+      $("quantity").blur();
+      const newSum = totalMilli(p.id, round);
+      if ($("modalRoundSum")) $("modalRoundSum").textContent = newSum === null ? "۰" : fmt(newSum / 1000);
+      renderCount();
+      renderModalEntries(p.id);
+      updateStockMatchBox(p.id);
+
+      if (navigator.onLine) {
+        const { error } = await sb.from("count_entries").upsert(payload, { onConflict: "id" });
+        if (error) {
+          await queuePut({ id: payload.id, type: "upsert_entry", payload });
+          await refreshPending();
+          toast("روی گوشی ذخیره شد؛ پس از اتصال ارسال می‌شود.", "ok");
+        } else {
+          toast("ثبت زنده انجام شد.", "ok");
+        }
+      } else {
+        await queuePut({ id: payload.id, type: "upsert_entry", payload });
+        await refreshPending();
+        toast("آفلاین روی گوشی ذخیره شد.", "ok");
+      }
+    } finally {
+      busy = false;
+      if ($("saveCount")) $("saveCount").disabled = false;
+    }
+  }
+
+  function reassignEntryModal(eid) {
+    const e = entries.find((x) => x.id === eid);
+    if (!e) return;
+    modal("تغییر کالای ثبت‌شده (انتقال شمارش)", `
+      <p class="hint">مقدار <b>${fmt(e.qty_milli / 1000)}</b> به کدام کالا منتقل شود؟</p>
+      <input id="moveSearch" type="search" placeholder="جستجوی تگ، کد یا نام کالای مقصد…">
+      <div id="moveResults" class="row-list" style="margin-top:10px;max-height:48vh;overflow:auto"></div>
+    `);
+    const render = () => {
+      const q = $("moveSearch").value.trim();
+      const list = q ? searchProducts(q, "name") : products.slice(0, 30);
+      $("moveResults").innerHTML = list.filter((p) => p.id !== e.product_id).slice(0, 40).map((p) => `
+        <button type="button" class="product" data-dest="${esc(p.id)}">
+          <div><h3>${esc(p.name)}</h3><div class="meta"><span>تگ: <code>${esc(p.tag || "—")}</code></span><span>کد: <code>${esc(p.code || "—")}</code></span></div></div>
+          <span class="arrow">${uiIcon("arrow")}</span>
+        </button>
+      `).join("") || '<p class="empty">کالایی پیدا نشد.</p>';
+      $("moveResults").querySelectorAll("[data-dest]").forEach((btn) => {
+        btn.onclick = guard(async () => {
           const destId = btn.dataset.dest;
           const now = new Date().toISOString();
-          const changes = Array.isArray(entry.changes) ? entry.changes.slice() : [];
-          changes.push({ by: state.session.name, at: now, action: "reassign", from_product: entry.product_id, to_product: destId });
-          const { error } = await sb
-            .from("count_entries")
-            .update({ product_id: destId, revision: (entry.revision || 1) + 1, changes, updated_at: now })
-            .eq("id", entry.id);
-          if (error) return notify(error.message, "error");
-          entry.product_id = destId;
-          entry.revision = (entry.revision || 1) + 1;
-          entry.changes = changes;
-          entry.updated_at = now;
-          renderWarehouseView();
-          openCountModal(destId);
-          notify("شمارش به کالای جدید منتقل شد.", "ok");
+          const ch = Array.isArray(e.changes) ? e.changes.slice() : [];
+          ch.push({ by: profile.name, at: now, action: "reassign", from_product: e.product_id, to_product: destId });
+          const { error } = await sb.from("count_entries").update({ product_id: destId, revision: (e.revision || 1) + 1, changes: ch, updated_at: now }).eq("id", e.id);
+          if (error) throw error;
+          e.product_id = destId; e.revision = (e.revision || 1) + 1; e.changes = ch; e.updated_at = now;
+          renderCount();
+          countModal(destId);
+          toast("شمارش منتقل شد.", "ok");
+        });
+      });
+    };
+    $("moveSearch").oninput = render;
+    render();
+  }
+
+  // --- Reference / Manual Add ---
+  function additionMenu() {
+    if (!current) return;
+    modal("افزودن کالا", `
+      <div class="round-pick-grid">
+        <button type="button" class="round-pick-btn r1" id="pickRefMenu"><span>انتخاب از فهرست مرجع شرکت</span><small>${fmt(refItems.length)} قلم کالا</small></button>
+        <button type="button" class="round-pick-btn" id="pickManualMenu"><span>ثبت کالای دستی خارج از فایل</span><small>نام، کد و تگ اختیاری</small></button>
+      </div>
+    `);
+    $("pickRefMenu").onclick = openReferenceList;
+    $("pickManualMenu").onclick = openManualAddModal;
+  }
+
+  function openReferenceList() {
+    modal("افزودن از فهرست مرجع شرکت", `
+      <input id="refSearch" type="search" placeholder="جستجوی نام یا کد کالا…">
+      <div id="refResults" class="row-list" style="margin-top:10px;max-height:50vh;overflow:auto"></div>
+    `);
+    const render = () => {
+      const q = norm($("refSearch").value);
+      const list = refItems.filter((r) => !q || norm(r.name).includes(q) || ident(r.code).includes(ident(q))).slice(0, 50);
+      $("refResults").innerHTML = list.map((r) => `
+        <button type="button" class="product" data-ref="${esc(r.id)}">
+          <div><h3>${esc(r.name)}</h3><div class="meta"><span>کد: <code>${esc(r.code)}</code></span>${r.tag ? `<span>تگ: <code>${esc(r.tag)}</code></span>` : ""}</div></div>
+          <span class="arrow">${uiIcon("arrow")}</span>
+        </button>
+      `).join("") || '<p class="empty">کالایی در فهرست مرجع پیدا نشد.</p>';
+      $("refResults").querySelectorAll("[data-ref]").forEach((btn) => {
+        btn.onclick = () => {
+          const item = refItems.find((x) => x.id === btn.dataset.ref);
+          if (item) promptRefTag(item);
         };
       });
     };
-    $("#moveSearch").oninput = renderMoveList;
-    renderMoveList();
+    $("refSearch").oninput = render;
+    render();
   }
 
-  // Stats RPC Modal
-  async function openWarehouseStatsModal(whId) {
-    const wh = state.warehouses.find((w) => w.id === whId);
-    openModal(`
-      <div class="dialog-head">
-        <h3>آمار زنده: ${esc(wh?.name || "")}</h3>
-        <button type="button" class="small" onclick="document.getElementById('modal').close()">بستن</button>
-      </div>
-      <div class="loading" style="padding:20px">در حال محاسبه آمار از سرور…</div>
+  function promptRefTag(item) {
+    modal("تگ کالا (اختیاری)", `
+      <p><b>${esc(item.name)}</b> (کد: <code>${esc(item.code)}</code>)</p>
+      <label>شماره تگ (اختیاری)<input id="refAddTag" maxlength="100" dir="ltr" value="${esc(item.tag || "")}" placeholder="مثلاً: 00125"></label>
+      <button type="button" id="confirmRefAdd" class="primary wide">افزودن به انبار و شروع شمارش</button>
     `);
-    const st = await fetchWarehouseStats(whId, true);
-    const counters = Array.isArray(st.counters) ? st.counters : [];
-    openModal(`
-      <div class="dialog-head">
-        <h3>آمار زنده: ${esc(wh?.name || "")}</h3>
-        <button type="button" class="small" id="closeStatsBtn">بستن</button>
-      </div>
-      ${statsMiniHtml(st)}
-      <div style="margin-top:14px">
-        <label>عملکرد شمارشگران</label>
-        ${counters.length ? `
-          <div class="counter-list">
-            ${counters.map((c) => `
-              <div class="counter-row">
-                <b>${esc(c.name || "نامشخص")}</b>
-                <span class="muted">${fmtNum(c.items)} قلم · ${fmtNum(c.entries)} ثبت</span>
-              </div>
-            `).join("")}
-          </div>
-        ` : `<p class="muted">هنوز شمارشی برای این انبار ثبت نشده است.</p>`}
-      </div>
-    `);
-    $("#closeStatsBtn").onclick = closeModal;
+    setTimeout(() => { try { $("refAddTag")?.focus({ preventScroll: true }); } catch {} }, 60);
+    $("confirmRefAdd").onclick = guard(async () => {
+      const tag = $("refAddTag").value.trim();
+      if (tag && products.some((p) => p.tag && ident(p.tag) === ident(tag))) throw Error(`تگ ${tag} قبلاً در این انبار ثبت شده است.`);
+      const key = `ref_${ident(item.code)}_${tag ? ident(tag) : Date.now()}`;
+      const { data, error } = await sb.from("products").insert({
+        warehouse_id: current.id,
+        company_id: current.company_id,
+        product_key: key,
+        name: item.name,
+        code: item.code,
+        tag,
+        system_stock: "",
+        source_row: products.length + 1,
+        is_reference: true
+      }).select().single();
+      if (error) throw error;
+      products.push(data);
+      await sb.from("warehouses").update({ product_count: products.length }).eq("id", current.id);
+      current.product_count = products.length;
+      renderCount();
+      countModal(data.id);
+      toast("کالا از مرجع اضافه شد.", "ok");
+    });
   }
 
-  // Admin Modals
-  function openNewPeriodModal() {
-    openModal(`
-      <div class="dialog-head">
-        <h3>ساخت دوره انبارگردانی جدید</h3>
-        <button type="button" class="small" id="closePBtn">بستن</button>
-      </div>
-      <form id="newPeriodForm">
-        <div class="form-group">
-          <label for="periodNameInput">نام دوره</label>
-          <input id="periodNameInput" type="text" placeholder="مثلاً: انبارگردانی دی ۱۴۰۵" required />
-        </div>
-        <button type="submit" class="primary" style="width:100%">ایجاد دوره</button>
-      </form>
+  function openManualAddModal() {
+    modal("افزودن کالای خارج از فایل", `
+      <label>نام کالا<input id="manualName" maxlength="500"></label>
+      <label>کد (اختیاری)<input id="manualCode" maxlength="100" dir="ltr"></label>
+      <label>تگ (اختیاری)<input id="manualTag" maxlength="100" dir="ltr"></label>
+      <button id="saveManual" type="button" class="primary wide">افزودن و شمارش</button>
     `);
-    $("#closePBtn").onclick = closeModal;
-    $("#newPeriodForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const name = $("#periodNameInput").value.trim();
-      if (!name) return;
-      const { data, error } = await sb.from("periods").insert({ name, is_closed: false }).select().single();
-      if (error) return notify(error.message, "error");
-      state.periods.unshift(data);
-      state.selectedPeriodId = data.id;
-      savePrefs();
+    $("saveManual").onclick = guard(async () => {
+      const name = $("manualName").value.trim();
+      const code = $("manualCode").value.trim();
+      const tag = $("manualTag").value.trim();
+      if (!name) throw Error("نام کالا را وارد کنید.");
+      if (tag && products.some((p) => p.tag && ident(p.tag) === ident(tag))) throw Error(`تگ ${tag} قبلاً در این انبار ثبت شده است.`);
+      const key = tag ? `t:${ident(tag)}` : code ? `c:${ident(code)}` : `n:${norm(name)}_${Date.now()}`;
+      const { data, error } = await sb.from("products").insert({
+        warehouse_id: current.id,
+        company_id: current.company_id,
+        product_key: key,
+        name,
+        code,
+        tag,
+        system_stock: "",
+        source_row: products.length + 1,
+        is_reference: true
+      }).select().single();
+      if (error) throw error;
+      products.push(data);
+      await sb.from("warehouses").update({ product_count: products.length }).eq("id", current.id);
+      current.product_count = products.length;
+      renderCount();
+      countModal(data.id);
+      toast("کالا اضافه شد.", "ok");
+    });
+  }
+
+  // --- Files & Excel Import/Export with Column Mapping Preview ---
+  function renderFiles() {
+    if (!current) return;
+    $("rawStatus").textContent = current.file_name ? `فایل: ${current.file_name} (${fmt(products.length)} قلم کالا)` : "هنوز فایل خامی برای این انبار بارگذاری نشده است.";
+    $("rawImportControls").hidden = !canManage();
+    $("resetRawBtn").hidden = !(canManage() && products.length > 0);
+    $("startCounting").hidden = products.length === 0;
+  }
+
+  function detectCol(headers, pats) {
+    for (let i = 0; i < headers.length; i++) {
+      const h = norm(headers[i]);
+      if (pats.some((p) => h.includes(p))) return i + 1;
+    }
+    return 0;
+  }
+
+  async function stageExcelImport(file, target) {
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: "array", raw: false, codepage: 65001 });
+    const sheets = wb.SheetNames.map((n, i) => ({ id: i, name: n }));
+    stagedImport = { wb, sheets, fileName: file.name, target, sheetId: 0, headerRow: 1 };
+    showMappingModal();
+  }
+
+  function showMappingModal() {
+    const s = stagedImport;
+    const sheetName = s.sheets[s.sheetId].name;
+    const rows = XLSX.utils.sheet_to_json(s.wb.Sheets[sheetName], { header: 1, raw: false, defval: "" });
+    const hIdx = Math.max(0, Math.min(rows.length - 1, s.headerRow - 1));
+    const headings = (rows[hIdx] || []).map((x) => String(x ?? "").trim());
+    const map = {
+      name: detectCol(headings, ["نام کالا", "شرح کالا", "نام", "name", "description"]),
+      code: detectCol(headings, ["کد کالا", "کد", "code", "sku"]),
+      tag: detectCol(headings, ["شماره تگ", "تگ", "tag"]),
+      stock: detectCol(headings, ["موجودی سیستم", "موجودی", "stock", "qty"])
+    };
+    const preview = rows.slice(hIdx, hIdx + 6);
+    const fields = [["name", "نام کالا"], ["code", "کد کالا"], ["tag", "شماره تگ"], ...(s.target === "reference" ? [] : [["stock", "موجودی سیستم"]])];
+
+    modal(s.target === "reference" ? "ستون‌های فایل مرجع" : "تأیید ستون‌های اکسل", `
+      <p class="hint">صفرهای ابتدای کد و تگ حفظ می‌شوند.</p>
+      <label>برگه<select id="mapSheet">${s.sheets.map((w) => `<option value="${w.id}" ${s.sheetId === w.id ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>
+      <label>ردیف عنوان<input id="headerRow" type="number" min="1" max="100" value="${s.headerRow}"></label>
+      <div class="mapping">${fields.map(([k, lbl]) => `<label>${lbl}<select id="map-${k}"><option value="">انتخاب نشده</option>${headings.map((h, i) => `<option value="${i + 1}" ${map[k] === i + 1 ? "selected" : ""}>${i + 1}: ${esc(h || "بدون عنوان")}</option>`).join("")}</select></label>`).join("")}</div>
+      <div class="preview"><table>${preview.map((r) => "<tr>" + r.slice(0, 8).map((x) => "<td>" + esc(x) + "</td>").join("") + "</tr>").join("")}</table></div>
+      <button id="confirmImport" type="button" class="primary wide">تأیید و ورود کالاها</button>
+    `);
+
+    $("mapSheet").onchange = () => { s.sheetId = Number($("mapSheet").value); s.headerRow = 1; showMappingModal(); };
+    $("headerRow").onchange = () => { s.headerRow = Math.max(1, Number($("headerRow").value) || 1); showMappingModal(); };
+    $("confirmImport").onclick = guard(() => commitImport(rows, hIdx));
+  }
+
+  async function commitImport(rows, hIdx) {
+    const s = stagedImport;
+    const nameCol = Number($("map-name").value) - 1;
+    const codeCol = Number($("map-code").value) - 1;
+    const tagCol = Number($("map-tag").value) - 1;
+    const stockCol = s.target === "reference" ? -1 : Number($("map-stock").value) - 1;
+    if (nameCol < 0) throw Error("ستون «نام کالا» الزامی است.");
+    if (s.target === "reference" && codeCol < 0) throw Error("ستون «کد کالا» برای فایل مرجع الزامی است.");
+
+    $("confirmImport").disabled = true;
+    const items = [];
+    for (let r = hIdx + 1; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const name = String(row[nameCol] ?? "").trim();
+      const code = codeCol >= 0 ? String(row[codeCol] ?? "").trim() : "";
+      const tag = tagCol >= 0 ? String(row[tagCol] ?? "").trim() : "";
+      const stock = stockCol >= 0 ? String(row[stockCol] ?? "").trim() : "";
+      if (!name && !code) continue;
+      if (s.target === "reference") {
+        items.push({ company_id: s.companyId, code: code || name, name: name || code, tag, updated_at: new Date().toISOString() });
+      } else {
+        items.push({
+          warehouse_id: current.id,
+          company_id: current.company_id,
+          product_key: `${code || name}__${tag || r}`,
+          name: name || code,
+          code,
+          tag,
+          system_stock: stock,
+          source_row: r,
+          is_reference: false
+        });
+      }
+    }
+    if (!items.length) throw Error("هیچ ردیف معتبری در فایل پیدا نشد.");
+
+    toast(`در حال ذخیره ${fmt(items.length)} ردیف…`);
+    const chunk = 200;
+    for (let i = 0; i < items.length; i += chunk) {
+      const slice = items.slice(i, i + chunk);
+      const { error } = s.target === "reference"
+        ? await sb.from("reference_items").upsert(slice, { onConflict: "company_id,code" })
+        : await sb.from("products").upsert(slice, { onConflict: "warehouse_id,product_key" });
+      if (error) throw error;
+    }
+
+    if (s.target === "reference") {
+      await refreshBootstrap();
       closeModal();
       renderHome();
-      notify("دوره جدید ساخته شد.", "ok");
-    };
+      toast(`${fmt(items.length)} کالای مرجع ذخیره شد.`, "ok");
+    } else {
+      const { count } = await sb.from("products").select("id", { count: "exact", head: true }).eq("warehouse_id", current.id);
+      await sb.from("warehouses").update({ file_name: s.fileName, product_count: count || items.length }).eq("id", current.id);
+      current.file_name = s.fileName;
+      current.product_count = count || items.length;
+      products = await fetchAllRows("products", "warehouse_id", current.id, "source_row");
+      closeModal();
+      renderFiles();
+      renderWarehouseHeader();
+      toast(`${fmt(items.length)} قلم کالا بارگذاری شد.`, "ok");
+    }
+    stagedImport = null;
   }
 
-  async function toggleCurrentPeriod() {
-    const p = currentPeriod();
-    if (!p) return;
-    const next = !p.is_closed;
-    if (!confirm(next ? `دوره «${p.name}» بسته شود؟` : `دوره «${p.name}» دوباره باز شود؟`)) return;
-    const { error } = await sb
-      .from("periods")
-      .update({ is_closed: next, closed_at: next ? new Date().toISOString() : null })
-      .eq("id", p.id);
-    if (error) return notify(error.message, "error");
-    p.is_closed = next;
+  async function importReferenceExcel(comp) {
+    const file = $("referenceRawFile")?.files?.[0];
+    if (!file) throw Error("ابتدا فایل مرجع اکسل را انتخاب کنید.");
+    await stageExcelImport(file, "reference");
+    if (stagedImport) stagedImport.companyId = comp.id;
+  }
+
+  async function exportExcel(localOnly = false) {
+    if (!current) return;
+    toast("در حال ساخت فایل اکسل…");
+    const listEntries = localOnly
+      ? entries.filter((e) => e.device_id === deviceId)
+      : await fetchAllRows("count_entries", "warehouse_id", current.id, "created_at");
+    const prodMap = new Map(products.map((p) => [p.id, p]));
+    const byProdRound = new Map();
+    for (const e of listEntries) {
+      const k = `${e.product_id}__${e.round}`;
+      byProdRound.set(k, (byProdRound.get(k) || 0) + Number(e.qty_milli || 0));
+    }
+
+    const mainRows = products.map((p, idx) => {
+      const h1 = byProdRound.has(`${p.id}__1`), h2 = byProdRound.has(`${p.id}__2`), h3 = byProdRound.has(`${p.id}__3`);
+      const r1 = (byProdRound.get(`${p.id}__1`) || 0) / 1000;
+      const r2 = (byProdRound.get(`${p.id}__2`) || 0) / 1000;
+      const r3 = (byProdRound.get(`${p.id}__3`) || 0) / 1000;
+      return {
+        "ردیف": idx + 1,
+        "کد کالا": String(p.code || ""),
+        "شماره تگ": String(p.tag || ""),
+        "نام کالا": String(p.name || ""),
+        "موجودی سیستم": String(p.system_stock || ""),
+        "شمارش اول": h1 ? r1 : "",
+        "شمارش دوم": h2 ? r2 : "",
+        "شمارش سوم": h3 ? r3 : "",
+        "منبع": p.is_reference ? "مرجع/دستی" : "فایل انبار"
+      };
+    });
+    const detailRows = listEntries.map((e, idx) => {
+      const p = prodMap.get(e.product_id);
+      return {
+        "ردیف": idx + 1,
+        "کد کالا": String(p?.code || ""),
+        "شماره تگ": String(p?.tag || ""),
+        "نام کالا": String(p?.name || ""),
+        "نوبت": e.round,
+        "مقدار": Number(e.qty_milli || 0) / 1000,
+        "شمارشگر": e.operator,
+        "زمان ثبت": fmtTime(e.created_at),
+        "ویرایش‌ها": Math.max(0, (e.revision || 1) - 1)
+      };
+    });
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(mainRows), "خلاصه انبار");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detailRows), "ریز شمارش‌ها");
+    XLSX.writeFile(wb, `Anbar2_${safeFile(current.name)}_${localOnly ? "phone" : "all"}.xlsx`);
+    toast("خروجی اکسل آماده شد.", "ok");
+  }
+
+  // --- Admin Controls ---
+  async function createPeriod() {
+    const name = prompt("نام دوره جدید انبارگردانی را وارد کنید (مثلاً: انبارگردانی دی ۱۴۰۵):");
+    if (!name || !name.trim()) return;
+    const { data, error } = await sb.from("periods").insert({ name: name.trim(), is_closed: false }).select().single();
+    if (error) throw error;
+    periods.unshift(data);
+    selectedPeriodId = String(data.id);
+    localStorage.setItem(PERIOD_KEY, selectedPeriodId);
     renderHome();
-    notify(next ? "دوره بسته شد." : "دوره بازگشایی شد.", "ok");
+    toast("دوره جدید باز شد.", "ok");
   }
 
-  function openNewWarehouseModal() {
-    openModal(`
-      <div class="dialog-head">
-        <h3>ساخت انبار جدید (${esc(currentCompany()?.name || "")})</h3>
-        <button type="button" class="small" id="closeWBtn">بستن</button>
-      </div>
-      <form id="newWhForm">
-        <div class="form-group">
-          <label for="whNameInput">نام انبار</label>
-          <input id="whNameInput" type="text" placeholder="مثلاً: انبار تحقیق و توسعه" required />
-        </div>
-        <div class="form-group" style="display:flex;align-items:center;gap:8px">
-          <input id="whOnsiteInput" type="checkbox" style="width:20px;min-height:20px" />
-          <label for="whOnsiteInput" style="margin:0">انبار پای کار</label>
-        </div>
-        <button type="submit" class="primary" style="width:100%">ایجاد انبار</button>
-      </form>
+  function closePeriodModal() {
+    const openPs = periods.filter((p) => !p.is_closed);
+    if (!openPs.length) return toast("دوره بازی برای بستن وجود ندارد.");
+    const curP = currentPeriodObj();
+    modal("بستن دوره انبارگردانی", `<p class="hint" style="margin:0 0 10px">روی دوره‌ای که می‌خواهید ببندید بزنید:</p><div class="round-pick-grid">${openPs.map((op) => `<button type="button" class="round-pick-btn${curP && String(op.id) === String(curP.id) ? " r1" : ""}" data-close-pid="${esc(op.id)}"><span>بستن «${esc(op.name)}»</span><small>${curP && String(op.id) === String(curP.id) ? "دوره فعلی" : "دوره باز"}</small></button>`).join("")}</div>`);
+    document.querySelectorAll("[data-close-pid]").forEach((btn) => {
+      btn.onclick = guard(async () => {
+        const op = openPs.find((x) => x.id === btn.dataset.closePid);
+        if (!op || !confirm(`دوره «${op.name}» بسته شود؟`)) return;
+        const { error } = await sb.from("periods").update({ is_closed: true, closed_at: new Date().toISOString() }).eq("id", op.id);
+        if (error) throw error;
+        op.is_closed = true;
+        closeModal();
+        renderHome();
+        toast(`دوره «${op.name}» بسته شد.`, "ok");
+      });
+    });
+  }
+
+  async function reopenCurrentPeriod() {
+    const p = currentPeriodObj();
+    if (!p || !confirm(`دوره «${p.name}» دوباره باز شود؟`)) return;
+    const { error } = await sb.from("periods").update({ is_closed: false, closed_at: null }).eq("id", p.id);
+    if (error) throw error;
+    p.is_closed = false;
+    renderHome();
+    toast("دوره دوباره باز شد.", "ok");
+  }
+
+  function openAddWarehouseModal(comp, curP) {
+    modal(`افزودن انبار — ${comp.name}`, `
+      <label>نام انبار<input id="newWhName" placeholder="مثلاً: انبار تحقیق و توسعه"></label>
+      <label class="login-role"><input id="newWhOnsite" type="checkbox">انبار پای کار</label>
+      <button id="saveNewWh" type="button" class="primary wide">ایجاد انبار</button>
     `);
-    $("#closeWBtn").onclick = closeModal;
-    $("#newWhForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const name = $("#whNameInput").value.trim();
-      const is_onsite = $("#whOnsiteInput").checked;
-      if (!name) return;
-      const { data, error } = await sb
-        .from("warehouses")
-        .insert({
-          company_id: state.selectedCompanyId,
-          period_id: state.selectedPeriodId,
-          name,
-          is_onsite,
-          product_count: 0
-        })
-        .select()
-        .single();
-      if (error) return notify(error.message, "error");
-      state.warehouses.push(data);
+    $("saveNewWh").onclick = guard(async () => {
+      const name = $("newWhName").value.trim();
+      if (!name) throw Error("نام انبار را وارد کنید.");
+      const { data, error } = await sb.from("warehouses").insert({
+        company_id: comp.id,
+        period_id: curP.id,
+        name,
+        is_onsite: $("newWhOnsite").checked,
+        product_count: 0
+      }).select().single();
+      if (error) throw error;
+      warehouses.push(data);
       closeModal();
       renderHome();
-      notify("انبار جدید اضافه شد.", "ok");
-    };
+      toast("انبار اضافه شد.", "ok");
+    });
+  }
+
+  async function createOnsiteBoth() {
+    const curP = currentPeriodObj();
+    if (!curP || curP.is_closed) throw Error("یک دوره باز انتخاب کنید.");
+    for (const c of companies) {
+      await sb.from("warehouses").upsert({
+        company_id: c.id,
+        period_id: curP.id,
+        name: "انبار پای کار",
+        is_onsite: true,
+        product_count: 0
+      }, { onConflict: "company_id,period_id,name" });
+    }
+    await refreshBootstrap();
+    renderHome();
+    toast("انبار پای کار برای هر دو شرکت آماده شد.", "ok");
+  }
+
+  async function exportPeriodCsv() {
+    const p = currentPeriodObj();
+    if (!p) return;
+    const whs = warehouses.filter((w) => w.period_id === p.id);
+    if (!whs.length) throw Error("در این دوره انباری برای خروجی وجود ندارد.");
+    toast("در حال دریافت خروجی کل دوره…");
+    const csvEsc = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+    const lines = [["شرکت", "انبار", "کد کالا", "نام کالا", "تگ", "موجودی سیستم", "شمارش ۱", "شمارش ۲", "شمارش ۳"].map(csvEsc).join(",")];
+    for (const w of whs) {
+      const cname = companyById(w.company_id)?.name || "";
+      const [ps, es] = await Promise.all([
+        fetchAllRows("products", "warehouse_id", w.id, "source_row"),
+        fetchAllRows("count_entries", "warehouse_id", w.id, "created_at")
+      ]);
+      const sums = new Map();
+      for (const e of es) { const k = `${e.product_id}__${e.round}`; sums.set(k, (sums.get(k) || 0) + Number(e.qty_milli || 0)); }
+      for (const x of ps) {
+        lines.push([
+          cname, w.name, x.code || "", x.name || "", x.tag || "", x.system_stock || "",
+          sums.has(`${x.id}__1`) ? sums.get(`${x.id}__1`) / 1000 : "",
+          sums.has(`${x.id}__2`) ? sums.get(`${x.id}__2`) / 1000 : "",
+          sums.has(`${x.id}__3`) ? sums.get(`${x.id}__3`) / 1000 : ""
+        ].map(csvEsc).join(","));
+      }
+    }
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${safeFile(p.name)}-کل-دوره.csv`;
+    a.click();
+    toast("خروجی کل دوره دانلود شد.", "ok");
+  }
+
+  async function openWhStatsModal(whId) {
+    const w = warehouses.find((x) => x.id === whId);
+    modal("آمار زنده: " + (w?.name || ""), '<p class="hint">در حال محاسبه آمار از دیتابیس…</p>');
+    const st = await fetchWhStats(whId);
+    const counters = Array.isArray(st.counters) ? st.counters : [];
+    modal("آمار زنده: " + (w?.name || ""), `
+      <div class="kpi-grid" style="margin:0 0 12px">
+        <div class="kpi-card"><b>${fmt(st.total)}</b><span>کل اقلام</span></div>
+        <div class="kpi-card"><b>${fmt(st.counted)}</b><span>شمارش‌شده</span></div>
+        <div class="kpi-card"><b>${fmt(st.remaining)}</b><span>باقی‌مانده</span></div>
+      </div>
+      <h3 style="margin:10px 0 6px;font-size:15px">عملکرد شمارشگران</h3>
+      ${counters.length ? counters.map((c) => `<div class="entry"><div class="row"><strong>${esc(c.name || "نامشخص")}</strong><span>${fmt(c.items)} قلم · ${fmt(c.entries)} ثبت</span></div></div>`).join("") : '<p class="hint">هنوز شمارشی ثبت نشده است.</p>'}
+    `);
   }
 
   function openBroadcastModal() {
-    openModal(`
-      <div class="dialog-head">
-        <h3>ارسال اعلان لحظه‌ای به همه گوشی‌ها</h3>
-        <button type="button" class="small" id="closeBBtn">بستن</button>
-      </div>
-      <form id="bcForm">
-        <div class="form-group">
-          <label for="bcText">متن پیام</label>
-          <textarea id="bcText" rows="3" placeholder="مثلاً: لطفاً شمارش انبار پای کار را تا ساعت ۴ تکمیل کنید." required></textarea>
-        </div>
-        <button type="submit" class="primary" style="width:100%">ارسال فوری</button>
-      </form>
+    modal("ارسال اعلان لحظه‌ای تیم", `
+      <label>متن پیام<textarea id="bcText" rows="3" style="width:100%;border-radius:10px;border:1px solid #d6e2eb;padding:10px"></textarea></label>
+      <button id="sendBcBtn" type="button" class="primary wide">ارسال فوری به همه گوشی‌ها</button>
     `);
-    $("#closeBBtn").onclick = closeModal;
-    $("#bcForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const text = $("#bcText").value.trim();
-      if (!text) return;
-      const { error } = await sb.from("broadcasts").insert({ text, created_by: state.session.name });
-      if (error) return notify(error.message, "error");
-      await loadBroadcasts();
+    $("sendBcBtn").onclick = guard(async () => {
+      const text = $("bcText").value.trim();
+      if (!text) throw Error("متن اعلان را بنویسید.");
+      const { error } = await sb.from("broadcasts").insert({ text, created_by: profile.name });
+      if (error) throw error;
+      await refreshBootstrap();
       closeModal();
-      renderHome();
-      notify("اعلان برای همه ارسال شد.", "ok");
-    };
+      toast("اعلان ارسال شد.", "ok");
+    });
   }
 
-  // Excel Parsing Helpers (preserve leading zeros!)
-  function detectCol(headers, patterns) {
-    for (let i = 0; i < headers.length; i++) {
-      const h = normText(headers[i]);
-      if (patterns.some((pat) => h.includes(pat))) return i;
-    }
-    return -1;
-  }
+  // --- Wire Events ---
+  $("closeModal").onclick = closeModal;
+  $("homeButton").onclick = () => { if (profile) { homeCompany = ""; showTab("home"); } };
+  $("backWarehouses").onclick = () => showTab("home");
+  $("backWarehousesBtn").onclick = () => showTab("home");
+  $("countTab").onclick = () => showTab("count");
+  $("filesTab").onclick = () => showTab("files");
+  $("emptyImport").onclick = () => showTab("files");
+  $("startCounting").onclick = () => showTab("count");
+  $("manualBtn").onclick = additionMenu;
+  $("exportLocal").onclick = guard(() => exportExcel(true));
+  $("exportCentral").onclick = guard(() => exportExcel(false));
+  $("broadcastBtn").onclick = openBroadcastModal;
+  $("prepareOffline").onclick = guard(async () => { await refreshBootstrap(); await flushQueue(); toast("تازه‌سازی انجام شد.", "ok"); });
+  $("syncNow").onclick = guard(async () => {
+    await flushQueue();
+    await refreshBootstrap();
+    if (current) await openWarehouse(current);
+    else renderHome();
+    toast("هم‌گام‌سازی انجام شد.", "ok");
+  });
 
-  async function readExcelRows(file) {
-    const buf = await file.arrayBuffer();
-    const wb = XLSX.read(buf, { type: "array", raw: false, codepage: 65001 });
-    const ws = wb.Sheets[wb.SheetNames[0]];
-    return XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: "" });
-  }
+  $("importRaw").onclick = guard(async () => {
+    const f = $("rawFile").files?.[0];
+    if (!f) throw Error("ابتدا فایل اکسل یا CSV را انتخاب کنید.");
+    await stageExcelImport(f, "raw");
+  });
+  $("resetRawBtn").onclick = guard(async () => {
+    if (!current || !confirm("همه کالاها و شمارش‌های این انبار حذف شود تا فایل جدید بارگذاری کنید؟")) return;
+    await sb.from("products").delete().eq("warehouse_id", current.id);
+    await sb.from("warehouses").update({ file_name: "", product_count: 0 }).eq("id", current.id);
+    current.file_name = ""; current.product_count = 0; products = []; entries = [];
+    renderFiles(); renderWarehouseHeader();
+    toast("فایل خام حذف شد؛ می‌توانید فایل جدید وارد کنید.", "ok");
+  });
 
-  function openImportExcelModal(wh) {
-    openModal(`
-      <div class="dialog-head">
-        <h3>آپلود فایل اکسل / CSV — ${esc(wh.name)}</h3>
-        <button type="button" class="small" id="closeImpBtn">بستن</button>
-      </div>
-      <p class="muted">ستون‌های «نام کالا»، «کد کالا»، «شماره تگ» و «موجودی سیستم» خودکار تشخیص داده می‌شوند و صفر ابتدای کد/تگ حفظ می‌شود.</p>
-      <div class="form-group">
-        <label for="excelFileInput">انتخاب فایل (.xlsx / .xls / .csv)</label>
-        <input id="excelFileInput" type="file" accept=".xlsx,.xls,.csv" />
-      </div>
-      <button type="button" class="primary" id="startImportBtn" style="width:100%">شروع بارگذاری در دیتابیس</button>
-      <div id="impStatus" class="muted" style="margin-top:10px"></div>
-    `);
-    $("#closeImpBtn").onclick = closeModal;
-    $("#startImportBtn").onclick = async () => {
-      const file = $("#excelFileInput").files?.[0];
-      if (!file) return notify("یک فایل اکسل یا CSV انتخاب کنید.", "error");
-      const statusEl = $("#impStatus");
-      $("#startImportBtn").disabled = true;
-      statusEl.textContent = "در حال خواندن فایل…";
-      try {
-        const rows = await readExcelRows(file);
-        if (rows.length < 2) throw new Error("فایل خالی است یا ردیف داده ندارد.");
-        const headers = rows[0].map((x) => String(x ?? "").trim());
-        const nameIdx = detectCol(headers, ["نام کالا", "شرح کالا", "نام", "name", "description"]);
-        const codeIdx = detectCol(headers, ["کد کالا", "کد", "code", "sku"]);
-        const tagIdx = detectCol(headers, ["شماره تگ", "تگ", "tag"]);
-        const stockIdx = detectCol(headers, ["موجودی سیستم", "موجودی", "stock", "qty"]);
-        if (nameIdx < 0 && codeIdx < 0) throw new Error("ستون نام کالا یا کد کالا پیدا نشد.");
+  $("search").oninput = renderSearch;
+  $("searchMode").onchange = () => { renderCount(); $("search").focus(); };
+  $("round").onchange = (e) => { round = Number(e.target.value); renderCount(); };
 
-        const items = [];
-        for (let r = 1; r < rows.length; r++) {
-          const row = rows[r];
-          const name = String(nameIdx >= 0 ? row[nameIdx] : "").trim();
-          const code = String(codeIdx >= 0 ? row[codeIdx] : "").trim();
-          const tag = String(tagIdx >= 0 ? row[tagIdx] : "").trim();
-          const stock = String(stockIdx >= 0 ? row[stockIdx] : "").trim();
-          if (!name && !code) continue;
-          const productKey = `${code || name}__${tag || r}`;
-          items.push({
-            warehouse_id: wh.id,
-            company_id: wh.company_id,
-            product_key: productKey,
-            name: name || code,
-            code,
-            tag,
-            system_stock: stock,
-            source_row: r,
-            is_reference: false
-          });
-        }
-        if (!items.length) throw new Error("هیچ ردیف معتبری پیدا نشد.");
-
-        statusEl.textContent = `در حال ذخیره ${fmtNum(items.length)} قلم کالا در Supabase…`;
-        const chunkSize = 200;
-        for (let i = 0; i < items.length; i += chunkSize) {
-          const chunk = items.slice(i, i + chunkSize);
-          const { error } = await sb.from("products").upsert(chunk, { onConflict: "warehouse_id,product_key" });
-          if (error) throw error;
-          statusEl.textContent = `ذخیره شد: ${fmtNum(Math.min(i + chunkSize, items.length))} از ${fmtNum(items.length)}`;
-        }
-
-        const { count } = await sb.from("products").select("id", { count: "exact", head: true }).eq("warehouse_id", wh.id);
-        await sb.from("warehouses").update({ file_name: file.name, product_count: count || items.length }).eq("id", wh.id);
-        wh.file_name = file.name;
-        wh.product_count = count || items.length;
-
-        notify(`${fmtNum(items.length)} قلم کالا با موفقیت بارگذاری شد.`, "ok");
-        closeModal();
-        await loadBootstrapData();
-        if (state.currentWarehouse?.id === wh.id) await loadWarehouseData(wh.id);
-        else renderHome();
-      } catch (err) {
-        statusEl.textContent = "";
-        notify("خطا در آپلود: " + err.message, "error");
-        $("#startImportBtn").disabled = false;
-      }
-    };
-  }
-
-  function openRefCatalogModal() {
-    const comp = currentCompany();
-    openModal(`
-      <div class="dialog-head">
-        <h3>فهرست مرجع ${esc(comp?.name || "")}</h3>
-        <button type="button" class="small" id="closeRefBtn">بستن</button>
-      </div>
-      <p class="muted">کالاهای مرجع برای هر شرکت کاملاً جدا هستند و با فایل اکسل/CSV قابل به‌روزرسانی‌اند.</p>
-      <div class="form-group">
-        <label for="refFileInput">آپلود اکسل / CSV فهرست مرجع</label>
-        <input id="refFileInput" type="file" accept=".xlsx,.xls,.csv" />
-      </div>
-      <button type="button" class="primary" id="startRefImpBtn" style="width:100%">بارگذاری فهرست مرجع</button>
-      <div id="refStatus" class="muted" style="margin-top:10px"></div>
-    `);
-    $("#closeRefBtn").onclick = closeModal;
-    $("#startRefImpBtn").onclick = async () => {
-      const file = $("#refFileInput").files?.[0];
-      if (!file) return notify("یک فایل انتخاب کنید.", "error");
-      $("#startRefImpBtn").disabled = true;
-      const stEl = $("#refStatus");
-      try {
-        const rows = await readExcelRows(file);
-        const headers = rows[0].map((x) => String(x ?? "").trim());
-        const nameIdx = detectCol(headers, ["نام کالا", "شرح کالا", "نام", "name"]);
-        const codeIdx = detectCol(headers, ["کد کالا", "کد", "code"]);
-        const tagIdx = detectCol(headers, ["شماره تگ", "تگ", "tag"]);
-        if (codeIdx < 0 || nameIdx < 0) throw new Error("ستون‌های کد کالا و نام کالا لازم هستند.");
-
-        const items = [];
-        for (let r = 1; r < rows.length; r++) {
-          const code = String(rows[r][codeIdx] ?? "").trim();
-          const name = String(rows[r][nameIdx] ?? "").trim();
-          const tag = String(tagIdx >= 0 ? rows[r][tagIdx] : "").trim();
-          if (!code || !name) continue;
-          items.push({ company_id: state.selectedCompanyId, code, name, tag, updated_at: new Date().toISOString() });
-        }
-        for (let i = 0; i < items.length; i += 200) {
-          const { error } = await sb.from("reference_items").upsert(items.slice(i, i + 200), { onConflict: "company_id,code" });
-          if (error) throw error;
-          stEl.textContent = `ذخیره شد: ${fmtNum(Math.min(i + 200, items.length))} از ${fmtNum(items.length)}`;
-        }
-        notify(`${fmtNum(items.length)} کالای مرجع ذخیره شد.`, "ok");
-        closeModal();
-      } catch (err) {
-        notify("خطا: " + err.message, "error");
-        $("#startRefImpBtn").disabled = false;
-      }
-    };
-  }
-
-  function openAddFromRefModal(wh) {
-    openModal(`
-      <div class="dialog-head">
-        <h3>افزودن کالا از فهرست مرجع</h3>
-        <button type="button" class="small" id="closeAddRefBtn">بستن</button>
-      </div>
-      <input id="refSearchInput" type="search" placeholder="جستجو با نام یا کد در فهرست مرجع…" />
-      <div id="refResults" class="entry-list" style="max-height:52vh;overflow:auto"></div>
-    `);
-    $("#closeAddRefBtn").onclick = closeModal;
-
-    const renderList = () => {
-      const q = normText($("#refSearchInput").value);
-      const list = state.refItems.filter((r) => !q || normText(r.name).includes(q) || normText(r.code).includes(q)).slice(0, 50);
-      $("#refResults").innerHTML = list.map((r) => `
-        <button type="button" class="product-row" data-pick-ref="${r.id}">
-          <div class="product-info">
-            <h4>${esc(r.name)}</h4>
-            <div class="product-meta">کد: <b class="ltr">${esc(r.code)}</b></div>
-          </div>
-          <span class="tag-pill">انتخاب</span>
-        </button>
-      `).join("") || `<p class="muted">کالایی در فهرست مرجع پیدا نشد.</p>`;
-
-      modalBody.querySelectorAll("[data-pick-ref]").forEach((btn) => {
-        btn.onclick = () => {
-          const item = state.refItems.find((x) => x.id === btn.dataset.pickRef);
-          if (item) openRefTagPrompt(wh, item);
-        };
-      });
-    };
-    $("#refSearchInput").oninput = renderList;
-    renderList();
-  }
-
-  function openRefTagPrompt(wh, item) {
-    openModal(`
-      <div class="dialog-head">
-        <h3>افزودن به ${esc(wh.name)}</h3>
-        <button type="button" class="small" id="backRefListBtn">بازگشت</button>
-      </div>
-      <p><b>${esc(item.name)}</b> (کد: <span class="ltr">${esc(item.code)}</span>)</p>
-      <form id="refAddForm">
-        <div class="form-group">
-          <label for="refAddTag">شماره تگ (اختیاری)</label>
-          <input id="refAddTag" type="text" class="ltr" placeholder="مثلاً: 00125" value="${esc(item.tag || "")}" />
-        </div>
-        <button type="submit" class="primary" style="width:100%">افزودن به انبار و شروع شمارش</button>
-      </form>
-    `);
-    $("#backRefListBtn").onclick = () => openAddFromRefModal(wh);
-    $("#refAddForm").onsubmit = async (e) => {
-      e.preventDefault();
-      const tag = $("#refAddTag").value.trim();
-      if (tag && state.products.some((p) => p.tag && p.tag.trim() === tag)) {
-        return notify(`تگ ${tag} قبلاً در این انبار ثبت شده است.`, "error");
-      }
-      const productKey = `ref_${item.code}_${tag || Date.now()}`;
-      const { data, error } = await sb
-        .from("products")
-        .insert({
-          warehouse_id: wh.id,
-          company_id: wh.company_id,
-          product_key: productKey,
-          name: item.name,
-          code: item.code,
-          tag,
-          system_stock: "",
-          source_row: state.products.length + 1,
-          is_reference: true
-        })
-        .select()
-        .single();
-      if (error) return notify(error.message, "error");
-      state.products.push(data);
-      await sb.from("warehouses").update({ product_count: state.products.length }).eq("id", wh.id);
-      wh.product_count = state.products.length;
-      renderWarehouseView();
-      openCountModal(data.id);
-      notify("کالا از مرجع اضافه شد.", "ok");
-    };
-  }
-
-  // Excel Export (Main summary + ریز شمارش‌ها)
-  async function exportWarehouseExcel(wh) {
-    try {
-      notify("در حال ساخت فایل اکسل…");
-      const [products, entries] = await Promise.all([
-        fetchAllRows("products", "warehouse_id", wh.id, "source_row"),
-        fetchAllRows("count_entries", "warehouse_id", wh.id, "created_at")
-      ]);
-      const prodMap = new Map(products.map((p) => [p.id, p]));
-      const byProdRound = new Map();
-      for (const e of entries) {
-        const key = `${e.product_id}__${e.round}`;
-        byProdRound.set(key, (byProdRound.get(key) || 0) + Number(e.qty_milli || 0));
-      }
-
-      const mainRows = products.map((p, idx) => {
-        const r1 = (byProdRound.get(`${p.id}__1`) || 0) / 1000;
-        const r2 = (byProdRound.get(`${p.id}__2`) || 0) / 1000;
-        const r3 = (byProdRound.get(`${p.id}__3`) || 0) / 1000;
-        const hasR3 = byProdRound.has(`${p.id}__3`);
-        const hasR2 = byProdRound.has(`${p.id}__2`);
-        const hasR1 = byProdRound.has(`${p.id}__1`);
-        const finalQty = hasR3 ? r3 : hasR2 ? r2 : hasR1 ? r1 : "";
-        return {
-          "ردیف": idx + 1,
-          "کد کالا": String(p.code || ""),
-          "شماره تگ": String(p.tag || ""),
-          "نام کالا": String(p.name || ""),
-          "موجودی سیستم": String(p.system_stock || ""),
-          "شمارش دور ۱": hasR1 ? r1 : "",
-          "شمارش دور ۲": hasR2 ? r2 : "",
-          "شمارش دور ۳": hasR3 ? r3 : "",
-          "مقدار نهایی": finalQty,
-          "منبع": p.is_reference ? "مرجع" : "فایل انبار"
-        };
-      });
-
-      const detailRows = entries.map((e, idx) => {
-        const p = prodMap.get(e.product_id);
-        return {
-          "ردیف": idx + 1,
-          "کد کالا": String(p?.code || ""),
-          "شماره تگ": String(p?.tag || ""),
-          "نام کالا": String(p?.name || ""),
-          "دور": e.round,
-          "مقدار": Number(e.qty_milli || 0) / 1000,
-          "شمارشگر": e.operator,
-          "زمان ثبت": fmtTime(e.created_at),
-          "تعداد ویرایش": Math.max(0, (e.revision || 1) - 1)
-        };
-      });
-
-      const wb = XLSX.utils.book_new();
-      const ws1 = XLSX.utils.json_to_sheet(mainRows);
-      const ws2 = XLSX.utils.json_to_sheet(detailRows);
-      XLSX.utils.book_append_sheet(wb, ws1, "خلاصه انبار");
-      XLSX.utils.book_append_sheet(wb, ws2, "ریز شمارش‌ها");
-      XLSX.writeFile(wb, `AnbarShomar2_${wh.name.replace(/\s+/g, "_")}.xlsx`);
-      notify("فایل اکسل دانلود شد.", "ok");
-    } catch (err) {
-      notify("خطا در خروجی اکسل: " + err.message, "error");
-    }
-  }
-
-  // Global events
-  $("#brandHome").onclick = (e) => {
-    e.preventDefault();
-    if (state.session) renderHome();
+  $("loginAdmin").onchange = () => {
+    const show = $("loginAdmin").checked;
+    $("loginCode").hidden = !show;
+    $("loginCodeLabel").hidden = !show;
   };
-  logoutBtn.onclick = () => {
-    state.session = null;
+  $("workerLogin").onclick = guard(async () => {
+    const name = $("loginName").value.trim();
+    if (!name) throw Error("نام و نام خانوادگی خود را وارد کنید.");
+    const admin = $("loginAdmin").checked;
+    if (admin && en($("loginCode").value).trim() !== ADMIN_PIN) throw Error("رمز مدیر اشتباه است.");
+    profile = { name, role: admin ? "admin" : "worker" };
+    saveJson(SESSION_KEY, profile);
+    enterWorkspace();
+  });
+  $("logout").onclick = () => {
+    profile = null;
+    current = null;
     localStorage.removeItem(SESSION_KEY);
-    renderLogin();
+    $("workspace").hidden = true;
+    $("login").hidden = false;
   };
-  window.addEventListener("online", () => {
-    state.online = true;
-    updateConnectionUI();
+
+  window.addEventListener("online", () => { updateConnectionUI(); flushQueue(); });
+  window.addEventListener("offline", updateConnectionUI);
+
+  async function enterWorkspace() {
+    $("login").hidden = true;
+    $("workspace").hidden = false;
+    $("accountLabel").textContent = `${profile.name} · ${canManage() ? "مدیر" : "شمارشگر"}`;
+    $("broadcastBtn").hidden = !canManage();
+    await refreshBootstrap();
+    startRealtime();
+    showTab("home");
     flushQueue();
-  });
-  window.addEventListener("offline", () => {
-    state.online = false;
-    updateConnectionUI();
-  });
+  }
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
 
   // Boot
-  (async function init() {
-    await refreshPendingCount();
-    if (!state.session) {
-      renderLogin();
-      return;
-    }
-    state.round = Number(state.prefs.round || 1);
-    logoutBtn.hidden = false;
-    await loadBootstrapData();
-    startRealtime();
-    renderHome();
-    flushQueue();
+  (async () => {
+    await refreshPending();
+    $("startup").hidden = true;
+    if (profile) await enterWorkspace();
+    else $("login").hidden = false;
+    updateConnectionUI();
   })();
 })();

@@ -1,46 +1,25 @@
-<!doctype html>
-<html lang="fa" dir="rtl">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-  <meta name="theme-color" content="#12324e" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>انبارشمار ۲ — سامانه زنده شمارش انبار</title>
-  <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="apple-touch-icon" href="icon-180.png" />
-  <link rel="icon" type="image/png" href="icon-180.png" />
-  <link rel="stylesheet" href="style.css?v=2.0.0" />
-</head>
-<body>
-  <header class="app-header">
-    <a class="brand" href="#" id="brandHome">
-      <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
-      <span class="brand-text">
-        <b>انبارشمار ۲</b>
-        <small>نسخه ابری زنده (Supabase)</small>
-      </span>
-    </a>
-    <div class="header-side">
-      <span id="connection" class="connecting" title="وضعیت اتصال زنده">در حال اتصال…</span>
-      <span id="pendingPill" class="pending-pill" hidden></span>
-      <button id="logoutBtn" type="button" class="small" hidden>خروج</button>
-    </div>
-  </header>
-
-  <main id="app">
-    <div class="loading">در حال بارگذاری انبارشمار ۲…</div>
-  </main>
-
-  <dialog id="modal" aria-modal="true">
-    <div id="modalToast" class="modal-toast" hidden></div>
-    <div id="modalBody"></div>
-  </dialog>
-
-  <div id="toast" role="status" aria-live="polite" hidden></div>
-
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="app.js?v=2.0.0"></script>
-</body>
-</html>
+<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#0b6e74"><title>انبارشمار ۲ — سامانه زنده شمارش انبار</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="انبارشمار ۲"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="stylesheet" href="style.css?v=2.1.0"></head><body>
+<header class="app-header"><button id="homeButton" class="brand" aria-label="صفحهٔ اصلی انبارشمار ۲"><span class="brand-mark" aria-hidden="true"><svg class="ui-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 8v9l9 5 9-5V8M12 13v9"/></svg></span><span class="brand-text"><b>انبارشمار ۲</b><small>سامانه شمارش انبار · نسخه ابری زنده</small></span></button><span id="connectionStatus" class="badge">در حال اتصال…</span></header>
+<main>
+<aside class="iphone-status"><div class="iphone-status-row"><b id="offlineReady" role="status">آمادهٔ کار زنده و آفلاین (Supabase Realtime)</b><button id="prepareOffline" class="plain" type="button">تازه‌سازی</button></div><details><summary>راهنمای نصب روی گوشی و ویژگی‌های نسخه ۲</summary><p id="installHint">در آیفون (Safari) دکمهٔ Share سپس Add to Home Screen را بزنید. در اندروید (Chrome) منوی سه‌نقطه و Add to Home screen را انتخاب کنید.</p><p id="offlineDetail">انبارشمار ۲ روی دیتابیس جداگانه Supabase قرار دارد و ثبت‌ها به‌صورت لحظه‌ای بین همه گوشی‌ها همگام می‌شود. در نبود اینترنت نیز روی گوشی ذخیره و پس از اتصال ارسال خواهد شد.</p></details></aside>
+<div id="startup" class="panel empty">در حال اتصال به دیتابیس زنده انبارشمار ۲…</div>
+<section id="login" hidden><div class="login-layout"><aside class="login-intro"><span class="eyebrow">سامانه یکپارچه انبارگردانی · نسخه ۲</span><h2>شمارش انبار،<br>در دست شما.</h2><p>شمارش لحظه‌ای روی گوشی، هم‌گام‌سازی زنده بین همه شمارشگرها و دریافت خروجی اکسل.</p><div class="inventory-cues" aria-hidden="true"><span><svg viewBox="0 0 32 32"><path d="M3 13 16 5l13 8v15H3Z M3 13h26M11 28V17h10v11M7 18h1m16 0h1M7 22h1m16 0h1"/></svg>سوله و انبار</span><span><svg viewBox="0 0 32 32"><path d="m8 5 3 5-5 10c-2 5 1 8 6 8h8c5 0 8-3 6-8l-5-10 3-5Z M11 10h10M11 19c3-3 7-3 10 0M12 23h8"/></svg>مواد اولیه</span><span><svg viewBox="0 0 32 32"><path d="M11 6H6v23h21V6h-5M12 3h9v6h-9ZM11 15h10M11 20h10M11 25h6"/></svg>فهرست کالا</span></div><div class="hero-ornament" aria-hidden="true"><span></span><span></span></div></aside><div class="login-form"><span class="eyebrow">خوش آمدید به انبارشمار ۲</span><h1>ورود به سامانه</h1><label for="loginName">نام و نام خانوادگی</label><input id="loginName" maxlength="80" autocomplete="name" placeholder="نام خود را وارد کنید"><label id="loginCodeLabel" for="loginCode" hidden>رمز مدیر مرکز</label><input id="loginCode" type="password" inputmode="numeric" autocomplete="off" placeholder="رمز مدیر" hidden><label class="login-role"><input id="loginAdmin" type="checkbox">دسترسی مدیر</label><button id="workerLogin" class="primary wide">ورود به برنامه</button><p class="hint">کاملاً مجزا از نسخه ۱؛ ذخیره روی گوشی و هم‌گام‌سازی لحظه‌ای روی Supabase.</p><div class="creator-mark"><span>طراح و سازنده</span><strong>مسعود مرادی</strong></div></div></div></section>
+<section id="workspace" hidden>
+<div id="broadcastBar" hidden></div>
+<div class="account"><span id="accountLabel"></span><div><button id="broadcastBtn" class="plain" type="button" hidden>ارسال اعلان</button><button id="logout" class="plain" type="button">خروج</button></div></div>
+<div class="sync-line"><span id="syncStatus" role="status">هم‌گام‌سازی زنده فعال است.</span><button id="syncNow" class="plain" type="button" aria-label="تازه‌سازی و ارسال شمارش‌ها">↻ تازه‌سازی</button></div>
+<section id="tab-home"><div id="homeContent"></div></section>
+<div id="warehouseShell" hidden><div class="breadcrumb"><button id="backWarehouses" class="plain" type="button">انبارها</button><span id="warehouseBreadcrumb"></span></div><section class="warehouse-header"><div class="warehouse-heading"><span class="warehouse-avatar" aria-hidden="true"><svg class="ui-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V8l9-5 9 5v13M3 9h18M8 21v-9h8v9M8 15h8M8 18h8"/></svg></span><div><p id="warehouseCompany" class="eyebrow"></p><h1 id="warehouseName"></h1><p id="scopeInfo" class="hint"></p></div></div><div class="actions"><button id="countTab" class="primary" data-tab="count" type="button">ثبت شمارش</button><button id="filesTab" class="secondary" data-tab="files" type="button">فایل و خروجی اکسل</button><button id="backWarehousesBtn" type="button" class="secondary">← بازگشت</button></div></section>
+<section id="tab-count" hidden><div id="emptyCatalog" class="panel empty" hidden><h2>فایل خام این انبار را وارد کنید</h2><p class="hint">برای شروع، فایل اکسل کالاها را انتخاب کنید یا از فهرست مرجع کالا اضافه نمایید.</p><button id="emptyImport" class="primary" data-tab="files" type="button">انتخاب فایل خام</button></div><div id="countTools"><div class="toolbar"><div class="search-controls"><label class="sr-only" for="searchMode">نوع جست‌وجو</label><select id="searchMode"><option value="tag">شماره تگ (دقیق)</option><option value="code">کد کالا</option><option value="name">نام کالا</option></select><div class="search"><svg class="ui-icon search-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 21l-4.35-4.35M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0"/></svg><label class="sr-only" for="search">جست‌وجوی کالا</label><input id="search" type="search" autocomplete="off" placeholder="شماره تگ…"></div></div><label class="sr-only" for="round">نوبت شمارش</label><select id="round"><option value="1">شمارش اول</option><option value="2">شمارش دوم</option><option value="3">شمارش سوم</option></select></div><div class="stats"><span><b id="productCount">۰</b> قلم کالا</span><span><b id="localCount">۰</b> ثبت این گوشی</span><span><b id="pendingCount">۰</b> در صف ارسال</span></div><div id="results" class="row-list"></div><button id="manualBtn" class="secondary wide" type="button">+ افزودن کالا از مرجع یا ثبت دستی</button><section class="recent-section"><h2>سه کالای آخر شمارش‌شدهٔ انبار</h2><p class="hint">همهٔ شمارشگرها · نوبت انتخاب‌شده. برای ادامه روی کالا بزنید.</p><div id="recent" class="recent-grid"></div><p id="recentInfo" class="hint" role="status"></p></section></div></section>
+<section id="tab-files" hidden><div class="export-grid"><section class="panel export-card"><span class="export-symbol"><svg class="ui-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2M10 5h4M11 19h2"/></svg></span><span class="eyebrow">فقط ثبت‌های همین گوشی</span><h2>خروجی همین گوشی</h2><p class="hint">تمام شمارش‌های ثبت‌شده با همین گوشی در این انبار (شامل صف ارسال).</p><button id="exportLocal" class="primary wide" type="button">↓ اکسل همین گوشی</button></section><section class="panel export-card"><span class="export-symbol center"><svg class="ui-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18H6a4 4 0 0 1-.7-7.94A7 7 0 0 1 19 9a4.5 4.5 0 0 1-1 9h-1M12 21V12m-4 4 4-4 4 4"/></svg></span><span class="eyebrow">همهٔ شمارشگرها · زنده</span><h2>خروجی تجمیعی مرکز</h2><p class="hint">شمارش‌های ثبت‌شدهٔ تمام گوشی‌ها در این انبار همراه با شیت ریز شمارش‌ها.</p><button id="exportCentral" class="secondary wide" type="button">↓ اکسل تجمیعی مرکز</button></section></div><section class="panel" id="rawPanel"><span class="eyebrow">فهرست کالاهای همین انبار</span><h2>فایل خام اکسل</h2><p id="rawStatus" class="hint"></p><div id="rawImportControls"><label for="rawFile">انتخاب فایل از حافظهٔ گوشی یا کامپیوتر</label><input id="rawFile" type="file" accept=".xlsx,.xls,.csv"><button id="importRaw" class="primary wide" type="button">ورود فایل خام</button></div><button id="resetRawBtn" type="button" class="secondary wide danger" hidden>حذف فایل خام و بارگذاری مجدد</button><button id="startCounting" class="primary wide" data-tab="count" type="button" hidden>شروع شمارش این انبار</button></section></section>
+</div>
+</section>
+</main>
+<footer>انبارشمار ۲ · نسخه ابری زنده روی Supabase Realtime (کاملاً مجزا از نسخه ۱)</footer>
+<div id="toast" role="status" hidden></div>
+<dialog id="modal"><div class="dialog-top"><h2 id="modalTitle"></h2><button id="closeModal" class="plain" type="button" aria-label="بستن">بستن ×</button></div><div id="modalToast" class="modal-toast" role="status" hidden></div><div id="modalBody"></div></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="logos.js?v=2.1.0"></script>
+<script src="app.js?v=2.1.0"></script>
+</body></html>

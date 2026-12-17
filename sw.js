@@ -1,9 +1,10 @@
-const CACHE_NAME = "anbarshomar2-shell-v2.0.0";
+const CACHE_NAME = "anbarshomar2-shell-v2.1.0";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=2.0.0",
-  "./app.js?v=2.0.0",
+  "./style.css?v=2.1.0",
+  "./logos.js?v=2.1.0",
+  "./app.js?v=2.1.0",
   "./manifest.webmanifest",
   "./font.ttf",
   "./icon-180.png",
@@ -28,7 +29,6 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET") return;
   if (url.hostname.includes("supabase.co")) return;
-
   if (url.origin === self.location.origin) {
     event.respondWith(
       fetch(event.request)
