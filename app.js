@@ -586,9 +586,9 @@
 
   function renderCount() {
     if (!current) return;
-    const empty = products.length === 0;
-    $("emptyCatalog").hidden = !empty;
-    $("countTools").hidden = empty;
+    const needsRaw = products.length === 0 && !current.is_onsite;
+    $("emptyCatalog").hidden = !needsRaw;
+    $("countTools").hidden = needsRaw;
     $("productCount").textContent = fmt(products.length);
     const localCount = entries.filter((e) => Number(e.round) === round && e.device_id === deviceId).length;
     $("localCount").textContent = fmt(localCount);
@@ -1012,7 +1012,7 @@
           : "فقط موجودی کالاهایی که در لیست انبارگردانی همین انبار هستند به‌روز می‌شود؛ ردیف‌های اضافی نادیده گرفته شده و هیچ تگ یا شمارشی تغییر نمی‌کند.";
       }
     }
-    $("startCounting").hidden = products.length === 0;
+    $("startCounting").hidden = products.length === 0 && !current.is_onsite;
   }
 
   function detectCol(headers, pats) {
