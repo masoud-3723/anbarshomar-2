@@ -1385,23 +1385,60 @@
       byProdRound.set(k, (byProdRound.get(k) || 0) + Number(e.qty_milli || 0));
     }
 
+    const calcDiff = (sysMilli, h, m) => (sysMilli !== null && h) ? Number(((m - sysMilli) / 1000).toFixed(3)) : "";
+    const diffRows = [];
     const mainRows = products.map((p, idx) => {
       const h1 = byProdRound.has(`${p.id}__1`), h2 = byProdRound.has(`${p.id}__2`), h3 = byProdRound.has(`${p.id}__3`);
-      const r1 = (byProdRound.get(`${p.id}__1`) || 0) / 1000;
-      const r2 = (byProdRound.get(`${p.id}__2`) || 0) / 1000;
-      const r3 = (byProdRound.get(`${p.id}__3`) || 0) / 1000;
-      return {
+      const m1 = byProdRound.get(`${p.id}__1`) || 0;
+      const m2 = byProdRound.get(`${p.id}__2`) || 0;
+      const m3 = byProdRound.get(`${p.id}__3`) || 0;
+      const sysMilli = parseStockMilli(p.system_stock);
+      const sysVal = sysMilli !== null ? sysMilli / 1000 : "";
+      const hasAny = h1 || h2 || h3;
+      const lastMilli = h3 ? m3 : h2 ? m2 : h1 ? m1 : null;
+      const lastVal = lastMilli !== null ? lastMilli / 1000 : "";
+      const lastDiff = (sysMilli !== null && lastMilli !== null) ? Number(((lastMilli - sysMilli) / 1000).toFixed(3)) : "";
+      let status = "شمارش نشده";
+      if (!hasAny) status = "شمارش نشده";
+      else if (sysMilli === null) status = "بدون موجودی سیستم";
+      else if (lastMilli === sysMilli) status = "فاقد مغایرت";
+      else status = lastMilli > sysMilli ? "اضافه (+)" : "کسری (-)";
+      const obj = {
         "ردیف": idx + 1,
         "کد کالا": String(p.code || ""),
         "شماره تگ": String(p.tag || ""),
         "نام کالا": String(p.name || ""),
-        "موجودی سیستم": String(p.system_stock || ""),
-        "شمارش اول": h1 ? r1 : "",
-        "شمارش دوم": h2 ? r2 : "",
-        "شمارش سوم": h3 ? r3 : "",
+        "موجودی سیستم": sysVal,
+        "شمارش اول": h1 ? m1 / 1000 : "",
+        "شمارش دوم": h2 ? m2 / 1000 : "",
+        "شمارش سوم": h3 ? m3 / 1000 : "",
+        "آخرین شمارش": lastVal,
+        "مغایرت نهایی": lastDiff,
+        "وضعیت": status,
         "منبع": p.is_reference ? "مرجع/دستی" : "فایل انبار"
       };
+      if (status === "اضافه (+)" || status === "کسری (-)") {
+        diffRows.push({
+          "ردیف": diffRows.length + 1,
+          "کد کالا": obj["کد کالا"],
+          "شماره تگ": obj["شماره تگ"],
+          "نام کالا": obj["نام کالا"],
+          "موجودی سیستم": sysVal,
+          "شمارش اول": obj["شمارش اول"],
+          "مغایرت ش۱": calcDiff(sysMilli, h1, m1),
+          "شمارش دوم": obj["شمارش دوم"],
+          "مغایرت ش۲": calcDiff(sysMilli, h2, m2),
+          "شمارش سوم": obj["شمارش سوم"],
+          "مغایرت ش۳": calcDiff(sysMilli, h3, m3),
+          "آخرین شمارش": lastVal,
+          "مغایرت نهایی": lastDiff,
+          "نوع مغایرت": status
+        });
+      }
+      return obj;
     });
+    diffRows.sort((a, b) => (Number(en(a["شماره تگ"])) || 1e12) - (Number(en(b["شماره تگ"])) || 1e12));
+    diffRows.forEach((r, i) => { r["ردیف"] = i + 1; });
     const detailRows = listEntries.map((e, idx) => {
       const p = prodMap.get(e.product_id);
       return {
@@ -1424,7 +1461,15 @@
     forceTextCols(dWs, [1, 2]);
     dWs["!cols"] = [{ wch: 7 }, { wch: 22 }, { wch: 12 }, { wch: 42 }, { wch: 8 }, { wch: 11 }, { wch: 18 }, { wch: 16 }, { wch: 10 }];
     const compName = companyById(current.company_id)?.name || "company";
+    mWs["!cols"] = [{ wch: 7 }, { wch: 22 }, { wch: 12 }, { wch: 42 }, { wch: 14 }, { wch: 11 }, { wch: 11 }, { wch: 11 }, { wch: 13 }, { wch: 14 }, { wch: 18 }, { wch: 12 }];
+    const diffSheetData = diffRows.length ? diffRows : [{ "پیام": "هیچ کالای مغایرت‌داری در این انبار ثبت نشده است." }];
+    const diffWs = XLSX.utils.json_to_sheet(diffSheetData);
+    if (diffRows.length) {
+      forceTextCols(diffWs, [1, 2]);
+      diffWs["!cols"] = [{ wch: 7 }, { wch: 22 }, { wch: 12 }, { wch: 42 }, { wch: 14 }, { wch: 11 }, { wch: 12 }, { wch: 11 }, { wch: 12 }, { wch: 11 }, { wch: 12 }, { wch: 13 }, { wch: 14 }, { wch: 13 }];
+    }
     XLSX.utils.book_append_sheet(wb, mWs, "خلاصه انبار");
+    XLSX.utils.book_append_sheet(wb, diffWs, "مغایرت‌ها");
     XLSX.utils.book_append_sheet(wb, dWs, "ریز شمارش‌ها");
     XLSX.writeFile(wb, `${safeFile(compName)}_${safeFile(current.name)}_${localOnly ? "phone" : "all"}.xlsx`);
     toast("خروجی اکسل آماده شد.", "ok");
