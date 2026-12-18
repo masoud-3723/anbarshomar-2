@@ -623,3 +623,134 @@ dialog::backdrop {
   box-shadow: 0 14px 32px rgba(4, 43, 51, 0.32) !important;
   font-weight: 700 !important;
 }
+
+
+/* === Per-Company Logo Themes (v2.2.6) === */
+
+/* --- بسپار شیمی (Cyan #20b8d0 + Amber Gold #e8a820 + Charcoal #303030) --- */
+body[data-brand="baspar"] {
+  background:
+    radial-gradient(900px 520px at 90% -6%, rgba(32, 184, 208, 0.16), transparent 62%),
+    radial-gradient(640px 420px at 4% 24%, rgba(232, 168, 32, 0.11), transparent 60%),
+    linear-gradient(180deg, #f1f8fa 0%, #eaf3f5 55%, #edf1f2 100%) !important;
+}
+body[data-brand="baspar"] .brand-mark {
+  background: linear-gradient(135deg, #20b8d0 0%, #1c5a68 58%, #303030 100%) !important;
+  box-shadow: 0 6px 16px rgba(32, 184, 208, 0.34), inset 0 1px 0 rgba(255,255,255,0.32) !important;
+}
+body[data-brand="baspar"] .dashboard-hero {
+  background:
+    radial-gradient(480px 250px at 14% 18%, rgba(232, 168, 32, 0.24), transparent 58%),
+    radial-gradient(560px 300px at 86% 84%, rgba(32, 192, 216, 0.36), transparent 62%),
+    linear-gradient(135deg, #1b8ea3 0%, #264852 52%, #25282a 100%) !important;
+  box-shadow: 0 24px 56px -14px rgba(24, 58, 66, 0.32), 0 8px 20px -8px rgba(32, 184, 208, 0.18), inset 0 1px 0 rgba(255,255,255,0.22) !important;
+}
+body[data-brand="baspar"] .hero-eyebrow {
+  border-color: rgba(240, 176, 32, 0.48) !important;
+  background: rgba(232, 168, 32, 0.16) !important;
+}
+body[data-brand="baspar"] .hero-company-logo {
+  box-shadow: 0 14px 32px rgba(0,0,0,0.32), 0 0 0 4px rgba(32, 184, 208, 0.34) !important;
+}
+body[data-brand="baspar"] button.primary,
+body[data-brand="baspar"] .round-pick-btn.r1 {
+  background: linear-gradient(135deg, #20b8d0 0%, #116f82 100%) !important;
+  box-shadow: 0 8px 20px -6px rgba(32, 184, 208, 0.50), inset 0 1px 0 rgba(255,255,255,0.28) !important;
+}
+body[data-brand="baspar"] button.secondary {
+  background: linear-gradient(180deg, #eefbfc 0%, #e1f4f7 100%) !important;
+  color: #165461 !important;
+  border-color: rgba(32, 184, 208, 0.28) !important;
+}
+body[data-brand="baspar"] .wh-progress-fill {
+  background: linear-gradient(90deg, #20b8d0 0%, #e8a820 100%) !important;
+  box-shadow: 0 0 10px rgba(232, 168, 32, 0.36) !important;
+}
+body[data-brand="baspar"] .wh-stats-pill {
+  background: rgba(32, 184, 208, 0.11) !important;
+  color: #0e6978 !important;
+  border-color: rgba(32, 184, 208, 0.28) !important;
+}
+body[data-brand="baspar"] .stats > span:first-child {
+  border-color: rgba(232, 168, 32, 0.38) !important;
+  background: linear-gradient(180deg, #fffdf7 0%, #eef9fb 100%) !important;
+}
+body[data-brand="baspar"] #referenceRawFile,
+body[data-brand="baspar"] #rawFile,
+body[data-brand="baspar"] #stockFile {
+  border-color: rgba(32, 184, 208, 0.42) !important;
+  background: rgba(32, 184, 208, 0.05) !important;
+}
+body[data-brand="baspar"] .company-card:hover,
+body[data-brand="baspar"] .warehouse-card:hover,
+body[data-brand="baspar"] .product:hover {
+  border-color: rgba(32, 184, 208, 0.40) !important;
+  box-shadow: 0 14px 30px -10px rgba(32, 184, 208, 0.24) !important;
+}
+body[data-brand="baspar"] #toast {
+  background: linear-gradient(135deg, #263136 0%, #148da0 100%) !important;
+}
+
+/* --- سپید شیمی (Ocean Navy #184868 + Sky Blue #48b0f0) --- */
+body[data-brand="sepid"] {
+  background:
+    radial-gradient(920px 540px at 88% -8%, rgba(64, 160, 216, 0.17), transparent 62%),
+    radial-gradient(680px 440px at -4% 20%, rgba(24, 72, 104, 0.11), transparent 60%),
+    linear-gradient(180deg, #f2f7fc 0%, #eaf1f9 55%, #e7eef6 100%) !important;
+}
+body[data-brand="sepid"] .brand-mark {
+  background: linear-gradient(135deg, #40a0d8 0%, #184868 100%) !important;
+  box-shadow: 0 6px 16px rgba(24, 72, 104, 0.34), inset 0 1px 0 rgba(255,255,255,0.30) !important;
+}
+body[data-brand="sepid"] .dashboard-hero {
+  background:
+    radial-gradient(500px 260px at 14% 20%, rgba(72, 176, 248, 0.32), transparent 60%),
+    radial-gradient(520px 280px at 86% 86%, rgba(32, 96, 136, 0.36), transparent 62%),
+    linear-gradient(135deg, #206088 0%, #184868 48%, #0c273b 100%) !important;
+  box-shadow: 0 24px 56px -14px rgba(16, 56, 84, 0.36), 0 8px 20px -8px rgba(64, 160, 216, 0.22), inset 0 1px 0 rgba(255,255,255,0.24) !important;
+}
+body[data-brand="sepid"] .hero-eyebrow {
+  border-color: rgba(72, 176, 248, 0.44) !important;
+  background: rgba(64, 160, 216, 0.18) !important;
+}
+body[data-brand="sepid"] .hero-company-logo {
+  box-shadow: 0 14px 32px rgba(0,0,0,0.28), 0 0 0 4px rgba(72, 176, 248, 0.36) !important;
+}
+body[data-brand="sepid"] button.primary,
+body[data-brand="sepid"] .round-pick-btn.r1 {
+  background: linear-gradient(135deg, #2e84be 0%, #14415e 100%) !important;
+  box-shadow: 0 8px 20px -6px rgba(24, 72, 104, 0.50), inset 0 1px 0 rgba(255,255,255,0.24) !important;
+}
+body[data-brand="sepid"] button.secondary {
+  background: linear-gradient(180deg, #eff6fd 0%, #e1eef9 100%) !important;
+  color: #15405c !important;
+  border-color: rgba(64, 160, 216, 0.30) !important;
+}
+body[data-brand="sepid"] .wh-progress-fill {
+  background: linear-gradient(90deg, #184868 0%, #48b0f0 100%) !important;
+  box-shadow: 0 0 10px rgba(72, 176, 240, 0.40) !important;
+}
+body[data-brand="sepid"] .wh-stats-pill {
+  background: rgba(64, 160, 216, 0.12) !important;
+  color: #154868 !important;
+  border-color: rgba(64, 160, 216, 0.28) !important;
+}
+body[data-brand="sepid"] .stats > span:first-child {
+  border-color: rgba(64, 160, 216, 0.34) !important;
+  background: linear-gradient(180deg, #ffffff 0%, #eef6fd 100%) !important;
+}
+body[data-brand="sepid"] #referenceRawFile,
+body[data-brand="sepid"] #rawFile,
+body[data-brand="sepid"] #stockFile {
+  border-color: rgba(64, 160, 216, 0.42) !important;
+  background: rgba(64, 160, 216, 0.05) !important;
+}
+body[data-brand="sepid"] .company-card:hover,
+body[data-brand="sepid"] .warehouse-card:hover,
+body[data-brand="sepid"] .product:hover {
+  border-color: rgba(64, 160, 216, 0.40) !important;
+  box-shadow: 0 14px 30px -10px rgba(24, 72, 104, 0.22) !important;
+}
+body[data-brand="sepid"] #toast {
+  background: linear-gradient(135deg, #103a56 0%, #3796cf 100%) !important;
+}

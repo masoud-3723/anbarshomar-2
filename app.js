@@ -424,9 +424,15 @@
     else if (tab === "files") { renderWarehouseHeader(); renderFiles(); }
   }
 
+  function applyBrandTheme(comp) {
+    const slug = comp ? (comp.slug || (norm(comp.name).includes("سپید") ? "sepid" : norm(comp.name).includes("بسپار") ? "baspar" : "")) : "";
+    document.body.dataset.brand = slug;
+  }
+
   function renderWarehouseHeader() {
     if (!current) return;
     const comp = companyById(current.company_id);
+    applyBrandTheme(comp);
     const per = periodById(current.period_id);
     $("warehouseBreadcrumb").textContent = ` / ${comp?.name || ""} / ${current.name}`;
     $("warehouseCompany").textContent = `${comp?.name || ""} · ${per?.name || ""}${per?.is_closed ? " (بسته)" : ""}`;
@@ -451,6 +457,7 @@
     const curP = currentPeriodObj();
     const comp = homeCompany ? companyById(homeCompany) : null;
     if (homeCompany && !comp) homeCompany = "";
+    applyBrandTheme(comp);
 
     const periodWhs = curP ? warehouses.filter((w) => String(w.period_id) === String(curP.id)) : [];
     const list = comp ? periodWhs.filter((w) => String(w.company_id) === String(comp.id)) : [];
