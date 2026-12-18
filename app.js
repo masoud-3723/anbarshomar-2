@@ -309,6 +309,12 @@
       refCounts.set(c.id, count || 0);
     }));
     renderBroadcast();
+    try {
+      localStorage.setItem("anbar2_bootstrap", JSON.stringify({
+        companies, periods, warehouses, broadcasts,
+        refCounts: Array.from(refCounts.entries())
+      }));
+    } catch {}
   }
 
   function renderBroadcast() {
@@ -1777,15 +1783,45 @@
   window.addEventListener("online", () => { updateConnectionUI(); flushQueue(); });
   window.addEventListener("offline", updateConnectionUI);
 
+  function loadCachedBootstrap() {
+    try {
+      const raw = localStorage.getItem("anbar2_bootstrap");
+      if (!raw) return false;
+      const d = JSON.parse(raw);
+      if (Array.isArray(d.companies) && d.companies.length) {
+        companies = d.companies;
+        periods = Array.isArray(d.periods) ? d.periods : [];
+        warehouses = Array.isArray(d.warehouses) ? d.warehouses : [];
+        broadcasts = Array.isArray(d.broadcasts) ? d.broadcasts : [];
+        refCounts = new Map(Array.isArray(d.refCounts) ? d.refCounts : []);
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
   async function enterWorkspace() {
     $("login").hidden = true;
     $("workspace").hidden = false;
     $("accountLabel").textContent = `${profile.name} · ${canManage() ? "مدیر" : "شمارشگر"}`;
     $("broadcastBtn").hidden = !canManage();
-    await refreshBootstrap();
-    startRealtime();
-    showTab("home");
-    flushQueue();
+    const hadCache = loadCachedBootstrap();
+    if (hadCache) {
+      renderBroadcast();
+      showTab("home");
+      startRealtime();
+      refreshBootstrap().then(() => { if (view === "home") renderHome(); }).catch(() => {});
+      flushQueue();
+    } else {
+      startRealtime();
+      try {
+        await refreshBootstrap();
+      } catch (e) {
+        toast("اتصال کند است؛ لطفاً دوباره تلاش کنید.");
+      }
+      showTab("home");
+      flushQueue();
+    }
   }
 
   if ("serviceWorker" in navigator) {
