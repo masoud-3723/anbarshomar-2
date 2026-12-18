@@ -540,19 +540,67 @@
     });
   }
 
+  const refCache = new Map();
+  const refInflight = new Map();
+
+  async function ensureRefItems(companyId, force = false) {
+    if (!companyId) return [];
+    const expectedCount = refCounts.get(companyId);
+    if (!force && refCache.has(companyId)) {
+      const cached = refCache.get(companyId);
+      if (expectedCount === undefined || cached.length === expectedCount) {
+        if (current && current.company_id === companyId) refItems = cached;
+        return cached;
+      }
+    }
+    const lsKey = "anbar2_ref_" + companyId;
+    if (!force) {
+      try {
+        const raw = localStorage.getItem(lsKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && (expectedCount === undefined || parsed.length === expectedCount)) {
+            refCache.set(companyId, parsed);
+            if (current && current.company_id === companyId) refItems = parsed;
+            return parsed;
+          }
+        }
+      } catch {}
+    }
+    if (!force && refInflight.has(companyId)) return refInflight.get(companyId);
+    const p = fetchAllRows("reference_items", "company_id", companyId, "name").then((rows) => {
+      refCache.set(companyId, rows);
+      try { localStorage.setItem(lsKey, JSON.stringify(rows)); } catch {}
+      if (current && current.company_id === companyId) {
+        refItems = rows;
+        const menuBtn = $("pickRefMenu");
+        if (menuBtn) {
+          const sm = menuBtn.querySelector("small");
+          if (sm) sm.textContent = `${fmt(rows.length)} قلم کالا`;
+        }
+      }
+      return rows;
+    }).finally(() => {
+      refInflight.delete(companyId);
+    });
+    refInflight.set(companyId, p);
+    return p;
+  }
+
   async function openWarehouse(w, chosenRound = null) {
     current = w;
     $("startup").hidden = true;
     modal("در حال بازکردن انبار…", `<p class="hint">در حال دریافت زنده فهرست کالاها و شمارش‌های «${esc(w.name)}»…</p>`);
     try {
-      const [prods, ents, refs] = await Promise.all([
+      refItems = refCache.get(w.company_id) || [];
+      const [prods, ents] = await Promise.all([
         fetchAllRows("products", "warehouse_id", w.id, "source_row"),
-        fetchAllRows("count_entries", "warehouse_id", w.id, "created_at"),
-        fetchAllRows("reference_items", "company_id", w.company_id, "name")
+        fetchAllRows("count_entries", "warehouse_id", w.id, "created_at")
       ]);
       products = prods;
       entries = ents;
-      refItems = refs;
+      // Load reference catalog lazily in background so opening warehouses is instant
+      ensureRefItems(w.company_id).catch(() => {});
       // merge queued offline entries
       const queued = await queueAll();
       for (const q of queued) {
@@ -961,7 +1009,7 @@
     if (!current) return;
     modal("افزودن کالا", `
       <div class="round-pick-grid">
-        <button type="button" class="round-pick-btn r1" id="pickRefMenu"><span>انتخاب از فهرست مرجع شرکت</span><small>${fmt(refItems.length)} قلم کالا</small></button>
+        <button type="button" class="round-pick-btn r1" id="pickRefMenu"><span>انتخاب از فهرست مرجع شرکت</span><small>${fmt(refItems.length || refCounts.get(current.company_id) || 0)} قلم کالا</small></button>
         <button type="button" class="round-pick-btn" id="pickManualMenu"><span>ثبت کالای دستی خارج از فایل</span><small>نام، کد و تگ اختیاری</small></button>
       </div>
     `);
@@ -974,6 +1022,10 @@
       <input id="refSearch" type="search" placeholder="جستجوی نام یا کد کالا…">
       <div id="refResults" class="row-list" style="margin-top:10px;max-height:50vh;overflow:auto"></div>
     `);
+    if (current && (!refItems.length || refItems.length !== (refCounts.get(current.company_id) ?? refItems.length))) {
+      $("refResults").innerHTML = '<p class="hint">در حال دریافت فهرست مرجع شرکت…</p>';
+      ensureRefItems(current.company_id).then(() => { if ($("refSearch")) $("refSearch").dispatchEvent(new Event("input")); }).catch((e) => { if ($("refResults")) $("refResults").innerHTML = `<p class="error">خطا در دریافت مرجع: ${esc(e.message)}</p>`; });
+    }
     const render = () => {
       const q = norm($("refSearch").value);
       const list = refItems.filter((r) => !q || norm(r.name).includes(q) || ident(r.code).includes(ident(q))).slice(0, 50);
@@ -1171,6 +1223,8 @@
     }
 
     if (s.target === "reference") {
+      refCache.delete(s.companyId);
+      try { localStorage.removeItem("anbar2_ref_" + s.companyId); } catch {}
       await refreshBootstrap();
       closeModal();
       renderHome();
