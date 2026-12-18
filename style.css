@@ -330,3 +330,296 @@ button.primary{background:#164c43!important;border-color:#164c43!important;color
 
 .modal-toast{margin:0 0 12px;padding:10px 13px;border-radius:11px;background:#fff1ee;color:#a03b2d;border:1px solid #f2cfc8;font-size:12px;line-height:1.7}
 .modal-toast.ok{background:#eaf7f2;color:#156f49;border-color:#bfe8d5}
+
+
+/* === AnbarShomar 2 — Ultra-Premium Executive Glass Theme (v2.2.5, CSS-only) === */
+:root {
+  --p-teal-900: #042b33;
+  --p-teal-800: #06444e;
+  --p-teal-700: #0a5f68;
+  --p-teal-600: #0f7a82;
+  --p-teal-500: #14969e;
+  --p-mint: #10b981;
+  --p-surface: rgba(255, 255, 255, 0.90);
+  --p-surface-solid: #ffffff;
+  --p-border: rgba(15, 58, 72, 0.08);
+  --p-shadow-sm: 0 2px 10px rgba(4, 38, 48, 0.05), 0 1px 2px rgba(4, 38, 48, 0.03);
+  --p-shadow-md: 0 12px 32px -8px rgba(4, 43, 51, 0.10), 0 4px 12px -4px rgba(4, 43, 51, 0.05);
+  --p-shadow-lg: 0 24px 56px -14px rgba(4, 43, 51, 0.22), 0 8px 20px -8px rgba(4, 43, 51, 0.10);
+  --p-radius: 22px;
+}
+
+body {
+  background:
+    radial-gradient(900px 520px at 90% -6%, rgba(15, 122, 130, 0.13), transparent 62%),
+    radial-gradient(760px 480px at -5% 18%, rgba(16, 185, 129, 0.09), transparent 60%),
+    linear-gradient(180deg, #f3f7fa 0%, #ebf1f6 52%, #e9f0f4 100%) !important;
+  background-attachment: fixed !important;
+  color: #0b242c !important;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Sticky frosted glass header */
+.app-header {
+  background: rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(22px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(160%) !important;
+  border-bottom: 1px solid rgba(15, 58, 72, 0.08) !important;
+  box-shadow: 0 4px 20px rgba(4, 43, 51, 0.05) !important;
+}
+.brand-mark {
+  background: linear-gradient(135deg, #0f7a82 0%, #053e47 100%) !important;
+  box-shadow: 0 6px 16px rgba(10, 95, 104, 0.30), inset 0 1px 0 rgba(255,255,255,0.28) !important;
+  border-radius: 14px !important;
+}
+.badge {
+  background: rgba(16, 185, 129, 0.12) !important;
+  color: #047857 !important;
+  border: 1px solid rgba(16, 185, 129, 0.28) !important;
+  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.12) !important;
+  font-weight: 700 !important;
+  border-radius: 999px !important;
+}
+
+/* Executive frosted panels & cards */
+.panel, .iphone-status, .card, .warehouse-header {
+  background: var(--p-surface) !important;
+  backdrop-filter: blur(18px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(140%) !important;
+  border: 1px solid var(--p-border) !important;
+  border-radius: var(--p-radius) !important;
+  box-shadow: var(--p-shadow-md), inset 0 1px 0 rgba(255,255,255,0.85) !important;
+}
+.panel {
+  transition: transform .18s ease, box-shadow .22s ease, border-color .22s ease !important;
+}
+
+/* Jaw-dropping Hero Banner */
+.dashboard-hero {
+  background:
+    radial-gradient(520px 260px at 12% 18%, rgba(45, 212, 191, 0.26), transparent 60%),
+    radial-gradient(460px 240px at 88% 92%, rgba(56, 189, 248, 0.18), transparent 62%),
+    linear-gradient(135deg, #0b6d75 0%, #07444f 48%, #04252d 100%) !important;
+  border-radius: 26px !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: var(--p-shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+  position: relative !important;
+  overflow: hidden !important;
+}
+.dashboard-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, rgba(255,255,255,0.12) 0%, transparent 42%, transparent 100%);
+  pointer-events: none;
+}
+.hero-eyebrow {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12) !important;
+  border-radius: 999px !important;
+  font-weight: 700 !important;
+}
+.hero-company-logo {
+  background: #ffffff !important;
+  border-radius: 22px !important;
+  padding: 8px !important;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.28), 0 0 0 4px rgba(255, 255, 255, 0.16) !important;
+}
+
+/* Fix cramped Period Panel buttons on mobile */
+.period-bar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+  align-items: stretch !important;
+}
+.period-bar select {
+  flex: 1 1 100% !important;
+  min-height: 46px !important;
+  border-radius: 14px !important;
+  border: 1px solid rgba(15, 58, 72, 0.14) !important;
+  background: #f8fbfd !important;
+  font-weight: 700 !important;
+}
+#homeNewPeriod, #homeClosePeriod {
+  flex: 1 1 calc(50% - 4px) !important;
+  white-space: nowrap !important;
+  min-height: 44px !important;
+  border-radius: 14px !important;
+  padding: 0 14px !important;
+  font-weight: 700 !important;
+  font-size: 13px !important;
+}
+#homeClosePeriod {
+  background: linear-gradient(180deg, #fff5f5 0%, #feecec 100%) !important;
+  color: #b91c1c !important;
+  border: 1px solid rgba(185, 28, 28, 0.22) !important;
+}
+
+/* Clean full-width file upload zone in reference panel */
+.panel .actions {
+  flex-wrap: wrap !important;
+  gap: 10px !important;
+}
+#referenceRawFile, #rawFile, #stockFile {
+  width: 100% !important;
+  flex: 1 1 100% !important;
+  padding: 10px 12px !important;
+  border-radius: 14px !important;
+  border: 1.5px dashed rgba(15, 122, 130, 0.34) !important;
+  background: rgba(15, 122, 130, 0.04) !important;
+  color: #0b242c !important;
+  font-size: 13px !important;
+}
+#importReference {
+  width: 100% !important;
+  flex: 1 1 100% !important;
+}
+
+/* Elevated interactive cards (companies, warehouses, products) */
+.company-card, .warehouse-card, .product {
+  border-radius: 20px !important;
+  border: 1px solid rgba(15, 58, 72, 0.08) !important;
+  background: linear-gradient(180deg, #ffffff 0%, #f9fcfe 100%) !important;
+  box-shadow: var(--p-shadow-sm) !important;
+  transition: transform .16s cubic-bezier(.22,.61,.36,1), box-shadow .2s ease, border-color .2s ease !important;
+}
+.company-card:hover, .warehouse-card:hover, .product:hover {
+  border-color: rgba(15, 122, 130, 0.28) !important;
+  box-shadow: 0 14px 30px -10px rgba(10, 95, 104, 0.20) !important;
+  transform: translateY(-2px);
+}
+.company-card:active, .warehouse-card:active, .product:active,
+button.primary:active, button.secondary:active, .round-pick-btn:active {
+  transform: scale(0.98) !important;
+}
+
+/* Animated gradient progress bar & stats pill */
+.wh-progress {
+  background: rgba(10, 95, 104, 0.10) !important;
+  border-radius: 999px !important;
+  height: 8px !important;
+  overflow: hidden !important;
+}
+.wh-progress-fill {
+  background: linear-gradient(90deg, #0f7a82 0%, #10b981 100%) !important;
+  border-radius: 999px !important;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.35) !important;
+  transition: width .45s cubic-bezier(.22,.61,.36,1) !important;
+}
+.wh-stats-pill {
+  background: rgba(15, 122, 130, 0.09) !important;
+  color: #075960 !important;
+  border: 1px solid rgba(15, 122, 130, 0.18) !important;
+  border-radius: 999px !important;
+  font-weight: 700 !important;
+}
+.wh-stats-pill.done {
+  background: rgba(16, 185, 129, 0.14) !important;
+  color: #047857 !important;
+  border-color: rgba(16, 185, 129, 0.30) !important;
+}
+
+/* Buttons with crisp tactile glow */
+button.primary {
+  background: linear-gradient(135deg, #0f7a82 0%, #074c54 100%) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 15px !important;
+  box-shadow: 0 8px 20px -6px rgba(10, 95, 104, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+  font-weight: 700 !important;
+  transition: transform .14s ease, box-shadow .2s ease, filter .2s ease !important;
+}
+button.primary:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 12px 26px -6px rgba(10, 95, 104, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
+}
+button.secondary {
+  background: linear-gradient(180deg, #f2fafb 0%, #e6f4f5 100%) !important;
+  color: #064c53 !important;
+  border: 1px solid rgba(15, 122, 130, 0.20) !important;
+  border-radius: 15px !important;
+  box-shadow: 0 3px 10px rgba(4, 43, 51, 0.06) !important;
+  font-weight: 700 !important;
+}
+button.danger {
+  background: linear-gradient(180deg, #fff4f4 0%, #ffe6e6 100%) !important;
+  color: #b91c1c !important;
+  border: 1px solid rgba(185, 28, 28, 0.24) !important;
+  border-radius: 15px !important;
+  font-weight: 700 !important;
+}
+
+/* Stat cards (tappable 'قلم کالا') */
+.stats > span {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border: 1px solid rgba(15, 58, 72, 0.09) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--p-shadow-sm) !important;
+  transition: transform .15s ease, border-color .18s ease !important;
+}
+.stats > span:first-child {
+  border-color: rgba(15, 122, 130, 0.26) !important;
+  background: linear-gradient(180deg, #ffffff 0%, #f0f9fa 100%) !important;
+}
+.stats > span:first-child:active {
+  transform: scale(0.97) !important;
+}
+
+/* Round picker & modals */
+dialog {
+  border-radius: 26px !important;
+  border: 1px solid rgba(255, 255, 255, 0.72) !important;
+  box-shadow: 0 28px 70px rgba(4, 28, 36, 0.28) !important;
+  background: rgba(255, 255, 255, 0.97) !important;
+}
+dialog::backdrop {
+  background: rgba(4, 28, 36, 0.44) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+}
+.round-pick-btn {
+  border-radius: 18px !important;
+  border: 1px solid rgba(15, 122, 130, 0.16) !important;
+  background: linear-gradient(180deg, #ffffff 0%, #f3f9fa 100%) !important;
+  box-shadow: var(--p-shadow-sm) !important;
+}
+.round-pick-btn.r1 {
+  background: linear-gradient(135deg, #0f7a82 0%, #074c54 100%) !important;
+  color: #ffffff !important;
+  border-color: transparent !important;
+  box-shadow: 0 10px 24px -8px rgba(10, 95, 104, 0.50) !important;
+}
+.round-pick-btn.r1 small {
+  color: rgba(255, 255, 255, 0.82) !important;
+}
+
+/* Entry history & match boxes */
+.tag-history {
+  border-radius: 18px !important;
+  border: 1px solid rgba(15, 58, 72, 0.08) !important;
+  background: linear-gradient(180deg, #f8fbfc 0%, #f1f6f8 100%) !important;
+}
+.match-box.ok {
+  background: linear-gradient(180deg, #ecfdf5 0%, #d1fae5 100%) !important;
+  color: #065f46 !important;
+  border: 1px solid rgba(16, 185, 129, 0.32) !important;
+  border-radius: 14px !important;
+}
+.match-box.diff {
+  background: linear-gradient(180deg, #fff5f5 0%, #fee2e2 100%) !important;
+  color: #991b1b !important;
+  border: 1px solid rgba(220, 38, 38, 0.26) !important;
+  border-radius: 14px !important;
+}
+
+/* Toast notification pill */
+#toast {
+  border-radius: 999px !important;
+  background: linear-gradient(135deg, #073e47 0%, #0f7a82 100%) !important;
+  box-shadow: 0 14px 32px rgba(4, 43, 51, 0.32) !important;
+  font-weight: 700 !important;
+}
