@@ -483,7 +483,7 @@
     const adminToolbar = admin && !comp
       ? `<div class="admin-toolbar"><button type="button" id="homeOnsiteBoth">+ انبار پای کار هر دو شرکت</button>${curP ? `<button type="button" id="homeExportPeriod">خروجی کل این دوره</button>` : ""}</div>`
       : admin && comp && curP
-      ? `<div class="admin-toolbar"><button type="button" class="primary" id="homeAddWh">+ افزودن انبار</button></div>`
+      ? `<div class="admin-toolbar"><button type="button" class="primary" id="homeAddWh">+ افزودن انبار</button><button type="button" class="secondary" id="homeExportCompany">↓ خروجی اکسل ${esc(comp.name)}</button></div>`
       : "";
 
     $("homeContent").innerHTML = `${comp ? `<div class="breadcrumb"><button type="button" class="plain" id="backCompaniesBtn">شرکت‌ها</button><span>/ ${esc(comp.name)}</span></div>` : ""}<section class="dashboard-hero"><div class="hero-content"><span class="hero-eyebrow">${uiIcon("check")} انبارشمار ۲ · زنده (Supabase)</span><div class="hero-brand-row">${comp && companyLogoUrl(comp) ? `<img class="hero-company-logo" src="${companyLogoUrl(comp)}" alt="${esc(comp.name)}">` : ""}<div><h1>${comp ? esc(comp.name) : "داده‌های انبار، در یک نگاه."}</h1><p>${comp ? "انبار موردنظر را انتخاب کنید و شمارش زنده را ادامه دهید." : "مدیریت دقیق شمارش لحظه‌ای، خروجی اکسل و دوره‌های انبارگردانی برای هر دو شرکت."}</p></div></div>${comp ? "" : inventoryCues}</div><div class="hero-ornament" aria-hidden="true"><span></span><span></span></div></section>${periodPanel}${kpiPanel}${comp ? referencePanelHtml(comp) : ""}<section class="selection-block"><div class="topline"><div><p class="eyebrow">${comp ? "مرحلهٔ ۲ از ۲" : "مرحلهٔ ۱ از ۲"}</p><h2>${comp ? "انتخاب انبار" : "انتخاب شرکت"}</h2></div>${adminToolbar}</div><div class="grid">${cards}</div>${!cards ? `<div class="empty">${comp ? "هنوز انباری برای این شرکت در این دوره وجود ندارد." : "شرکتی یافت نشد."}</div>` : ""}</section>`;
@@ -500,6 +500,7 @@
     if ($("homeOnsiteBoth")) $("homeOnsiteBoth").onclick = guard(createOnsiteBoth);
     if ($("homeExportPeriod")) $("homeExportPeriod").onclick = guard(exportPeriodCsv);
     if ($("homeAddWh")) $("homeAddWh").onclick = () => openAddWarehouseModal(comp, curP);
+    if ($("homeExportCompany")) $("homeExportCompany").onclick = guard(() => exportCompanyXlsx(comp, curP));
     if ($("importReference")) $("importReference").onclick = guard(() => importReferenceExcel(comp));
 
     document.querySelectorAll("[data-company]").forEach((btn) => {
@@ -1416,9 +1417,16 @@
       };
     });
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(mainRows), "خلاصه انبار");
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detailRows), "ریز شمارش‌ها");
-    XLSX.writeFile(wb, `Anbar2_${safeFile(current.name)}_${localOnly ? "phone" : "all"}.xlsx`);
+    const mWs = XLSX.utils.json_to_sheet(mainRows);
+    forceTextCols(mWs, [1, 2]);
+    mWs["!cols"] = [{ wch: 7 }, { wch: 22 }, { wch: 12 }, { wch: 42 }, { wch: 14 }, { wch: 11 }, { wch: 11 }, { wch: 11 }, { wch: 12 }];
+    const dWs = XLSX.utils.json_to_sheet(detailRows);
+    forceTextCols(dWs, [1, 2]);
+    dWs["!cols"] = [{ wch: 7 }, { wch: 22 }, { wch: 12 }, { wch: 42 }, { wch: 8 }, { wch: 11 }, { wch: 18 }, { wch: 16 }, { wch: 10 }];
+    const compName = companyById(current.company_id)?.name || "company";
+    XLSX.utils.book_append_sheet(wb, mWs, "خلاصه انبار");
+    XLSX.utils.book_append_sheet(wb, dWs, "ریز شمارش‌ها");
+    XLSX.writeFile(wb, `${safeFile(compName)}_${safeFile(current.name)}_${localOnly ? "phone" : "all"}.xlsx`);
     toast("خروجی اکسل آماده شد.", "ok");
   }
 
@@ -1505,37 +1513,118 @@
     toast("انبار پای کار برای هر دو شرکت آماده شد.", "ok");
   }
 
-  async function exportPeriodCsv() {
-    const p = currentPeriodObj();
-    if (!p) return;
-    const whs = warehouses.filter((w) => w.period_id === p.id);
-    if (!whs.length) throw Error("در این دوره انباری برای خروجی وجود ندارد.");
-    toast("در حال دریافت خروجی کل دوره…");
-    const csvEsc = (v) => '"' + String(v ?? "").replace(/"/g, '""') + '"';
-    const lines = [["شرکت", "انبار", "کد کالا", "نام کالا", "تگ", "موجودی سیستم", "شمارش ۱", "شمارش ۲", "شمارش ۳"].map(csvEsc).join(",")];
+  function safeSheetName(name, used) {
+    let s = String(name || "انبار").replace(/[\\/:*?\[\]]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 28) || "انبار";
+    let candidate = s, i = 2;
+    while (used.has(candidate)) {
+      candidate = `${s.slice(0, 25)}_${i++}`;
+    }
+    used.add(candidate);
+    return candidate;
+  }
+
+  function forceTextCols(ws, colIndices) {
+    if (!ws || !ws["!ref"]) return;
+    const range = XLSX.utils.decode_range(ws["!ref"]);
+    for (let r = range.r ? range.s.r + 1 : 1; r <= range.e.r; r++) {
+      for (const c of colIndices) {
+        const addr = XLSX.utils.encode_cell({ r, c });
+        const cell = ws[addr];
+        if (!cell) continue;
+        cell.t = "s";
+        cell.v = String(cell.v ?? "");
+        cell.z = "@";
+      }
+    }
+  }
+
+  async function exportCompanyXlsx(comp, p) {
+    if (!comp || !p) return;
+    const whs = warehouses.filter((w) => String(w.period_id) === String(p.id) && String(w.company_id) === String(comp.id));
+    if (!whs.length) throw Error(`در این دوره انباری برای ${comp.name} ثبت نشده است.`);
+    toast(`در حال ساخت خروجی اکسل ${comp.name}…`);
+
+    const usedNames = new Set(["خلاصه شرکت"]);
+    const wb = XLSX.utils.book_new();
+    const summaryRows = [];
+    const whSheets = [];
+
     for (const w of whs) {
-      const cname = companyById(w.company_id)?.name || "";
       const [ps, es] = await Promise.all([
         fetchAllRows("products", "warehouse_id", w.id, "source_row"),
         fetchAllRows("count_entries", "warehouse_id", w.id, "created_at")
       ]);
-      const sums = new Map();
-      for (const e of es) { const k = `${e.product_id}__${e.round}`; sums.set(k, (sums.get(k) || 0) + Number(e.qty_milli || 0)); }
-      for (const x of ps) {
-        lines.push([
-          cname, w.name, x.code || "", x.name || "", x.tag || "", x.system_stock || "",
-          sums.has(`${x.id}__1`) ? sums.get(`${x.id}__1`) / 1000 : "",
-          sums.has(`${x.id}__2`) ? sums.get(`${x.id}__2`) / 1000 : "",
-          sums.has(`${x.id}__3`) ? sums.get(`${x.id}__3`) / 1000 : ""
-        ].map(csvEsc).join(","));
+      const byProdRound = new Map();
+      for (const e of es) {
+        const k = `${e.product_id}__${e.round}`;
+        byProdRound.set(k, (byProdRound.get(k) || 0) + Number(e.qty_milli || 0));
       }
+      let counted1 = 0, match1 = 0, diff1 = 0;
+      const rows = ps.map((x, idx) => {
+        const h1 = byProdRound.has(`${x.id}__1`), h2 = byProdRound.has(`${x.id}__2`), h3 = byProdRound.has(`${x.id}__3`);
+        const m1 = byProdRound.get(`${x.id}__1`) || 0;
+        const m2 = byProdRound.get(`${x.id}__2`) || 0;
+        const m3 = byProdRound.get(`${x.id}__3`) || 0;
+        const sysMilli = parseStockMilli(x.system_stock);
+        if (h1) {
+          counted1++;
+          if (sysMilli !== null) { if (m1 === sysMilli) match1++; else diff1++; }
+        }
+        return {
+          "ردیف": idx + 1,
+          "شماره تگ": String(x.tag ?? ""),
+          "کد کالا": String(x.code ?? ""),
+          "نام کالا": String(x.name ?? ""),
+          "موجودی سیستم": sysMilli !== null ? sysMilli / 1000 : "",
+          "شمارش ۱": h1 ? m1 / 1000 : "",
+          "شمارش ۲": h2 ? m2 / 1000 : "",
+          "شمارش ۳": h3 ? m3 / 1000 : "",
+          "منبع": x.is_reference ? "مرجع/دستی" : "فایل انبار"
+        };
+      });
+      summaryRows.push({
+        "شرکت": comp.name,
+        "انبار": w.name,
+        "نوع": w.is_onsite ? "پای کار" : "معمولی",
+        "تعداد کل کالا": ps.length,
+        "شمارش‌شده (نوبت ۱)": counted1,
+        "فاقد مغایرت (نوبت ۱)": match1,
+        "مغایرت‌دار (نوبت ۱)": diff1,
+        "درصد پیشرفت": ps.length ? `${Math.round((counted1 / ps.length) * 100)}%` : "0%"
+      });
+      const ws = XLSX.utils.json_to_sheet(rows);
+      forceTextCols(ws, [1, 2]);
+      ws["!cols"] = [{ wch: 7 }, { wch: 12 }, { wch: 22 }, { wch: 42 }, { wch: 14 }, { wch: 11 }, { wch: 11 }, { wch: 11 }, { wch: 12 }];
+      whSheets.push({ name: safeSheetName(w.name, usedNames), ws });
     }
-    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `${safeFile(p.name)}-کل-دوره.csv`;
-    a.click();
-    toast("خروجی کل دوره دانلود شد.", "ok");
+
+    const sumWs = XLSX.utils.json_to_sheet(summaryRows);
+    sumWs["!cols"] = [{ wch: 16 }, { wch: 24 }, { wch: 10 }, { wch: 14 }, { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 14 }];
+    XLSX.utils.book_append_sheet(wb, sumWs, "خلاصه شرکت");
+    for (const sh of whSheets) XLSX.utils.book_append_sheet(wb, sh.ws, sh.name);
+
+    XLSX.writeFile(wb, `${safeFile(comp.name)}_${safeFile(p.name)}.xlsx`);
+    toast(`خروجی اکسل ${comp.name} آماده شد.`, "ok");
+  }
+
+  async function exportPeriodCsv() {
+    const p = currentPeriodObj();
+    if (!p) return;
+    const compsWithData = companies.filter((c) => warehouses.some((w) => String(w.period_id) === String(p.id) && String(w.company_id) === String(c.id)));
+    if (!compsWithData.length) throw Error("در این دوره انباری برای خروجی وجود ندارد.");
+    modal("خروجی اکسل تفکیک‌شده (هر شرکت جدا)", `
+      <p class="hint" style="margin:0 0 10px">هر شرکت در یک فایل اکسل جداگانه (.xlsx) همراه با شیت <b>خلاصه شرکت</b> و یک <b>شیت مستقل برای هر انبار</b> ساخته می‌شود و کدهای کالا به‌صورت متن (بدون 1E+13) حفظ می‌شوند.</p>
+      <div class="round-pick-grid">
+        ${compsWithData.map((c) => `<button type="button" class="round-pick-btn r1" data-export-comp="${esc(c.id)}"><span>↓ ${esc(c.name)}</span><small>${fmt(warehouses.filter((w) => String(w.period_id) === String(p.id) && String(w.company_id) === String(c.id)).length)} انبار · فایل .xlsx</small></button>`).join("")}
+      </div>
+    `);
+    document.querySelectorAll("[data-export-comp]").forEach((btn) => {
+      btn.onclick = guard(async () => {
+        const comp = companyById(btn.dataset.exportComp);
+        closeModal();
+        if (comp) await exportCompanyXlsx(comp, p);
+      });
+    });
   }
 
   async function openWhStatsModal(whId) {
