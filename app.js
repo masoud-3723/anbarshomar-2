@@ -55,12 +55,17 @@
     try { localStorage.setItem(k, JSON.stringify(v)); } catch {}
   }
   function getDeviceId() {
-    let id = localStorage.getItem(DEVICE_KEY);
-    if (!id) {
-      id = "dev-" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-      localStorage.setItem(DEVICE_KEY, id);
+    const makeId = () => "dev-" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    try {
+      let id = localStorage.getItem(DEVICE_KEY);
+      if (!id) {
+        id = makeId();
+        localStorage.setItem(DEVICE_KEY, id);
+      }
+      return id;
+    } catch {
+      return makeId();
     }
-    return id;
   }
   function uid() {
     if (crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -88,7 +93,7 @@
     return en(cleanText(s)).replace(/ي/g, "ی").replace(/ك/g, "ک").replace(/\u200c/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
   }
   function ident(s) {
-    return en(cleanText(s)).replace(/\s+/g, "").trim().toLowerCase();
+    return en(cleanText(s)).replace(/[\u200c\s]+/g, "").trim().toLowerCase();
   }
   function safeFile(s) {
     return String(s || "export").replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "_").slice(0, 80);
@@ -112,11 +117,11 @@
   }
   function parseStockMilli(v) {
     if (v === "" || v === null || v === undefined) return null;
-    const s = en(String(v)).replace(/٫/g, ".").replace(/[٬,\s]/g, "").trim();
-    if (!/^-?\d+(?:\.\d+)?$/.test(s)) return null;
-    const neg = s.startsWith("-"), u = neg ? s.slice(1) : s, [a, b = ""] = u.split(".");
-    const dec = b ? Math.round(Number("0." + b) * 1000) : 0;
-    const n = (Number(a) * 1000 + dec) * (neg ? -1 : 1);
+    const s = en(cleanText(v)).replace(/٫/g, ".").replace(/[٬,\s]/g, "").trim();
+    if (!/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(s)) return null;
+    const num = Number(s);
+    if (!Number.isFinite(num)) return null;
+    const n = Math.round(num * 1000);
     return Number.isSafeInteger(n) ? n : null;
   }
   function arithmetic(expr) {
@@ -180,13 +185,27 @@
     if ($("modalToast")) $("modalToast").hidden = true;
     $("modalTitle").textContent = title;
     $("modalBody").innerHTML = body;
-    if (!$("modal").open) $("modal").showModal();
+    const dlg = $("modal");
+    if (typeof dlg.showModal === "function") {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      dlg.setAttribute("open", "");
+      dlg.classList.add("open");
+      dlg.style.display = "block";
+    }
   }
   function closeModal() {
     busy = false;
     selectedProductId = null;
     if ($("modalToast")) $("modalToast").hidden = true;
-    if ($("modal").open) $("modal").close();
+    const dlg = $("modal");
+    if (typeof dlg.close === "function") {
+      if (dlg.open) dlg.close();
+    } else {
+      dlg.removeAttribute("open");
+      dlg.classList.remove("open");
+      dlg.style.display = "none";
+    }
   }
 
   function guard(fn) {
@@ -282,6 +301,7 @@
     while (true) {
       let q = sb.from(table).select("*").eq(col, val);
       if (orderCol) q = q.order(orderCol, { ascending: true });
+      if (orderCol !== "id") q = q.order("id", { ascending: true });
       const { data, error } = await q.range(from, from + step - 1);
       if (error) throw error;
       if (!data || !data.length) break;
@@ -327,7 +347,8 @@
     box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff8e6;border:1px solid #f0d78c;color:#6b4c06;border-radius:12px;padding:10px 14px;margin-bottom:10px;font-size:13px"><div><b>اعلان تیمی:</b> ${esc(bc.text)} <small class="hint">(${esc(bc.created_by)} · ${fmtTime(bc.created_at)})</small></div>${canManage() ? `<button type="button" class="plain danger" id="delBroadcastBtn">حذف</button>` : ""}</div>`;
     if ($("delBroadcastBtn")) {
       $("delBroadcastBtn").onclick = guard(async () => {
-        await sb.from("broadcasts").delete().eq("id", bc.id);
+        const { error } = await sb.from("broadcasts").delete().eq("id", bc.id);
+        if (error) throw error;
         broadcasts = [];
         renderBroadcast();
       });
@@ -594,22 +615,26 @@
     return p;
   }
 
+  let openRequestId = 0;
   async function openWarehouse(w, chosenRound = null) {
-    current = w;
+    const reqId = ++openRequestId;
     $("startup").hidden = true;
     modal("در حال بازکردن انبار…", `<p class="hint">در حال دریافت زنده فهرست کالاها و شمارش‌های «${esc(w.name)}»…</p>`);
     try {
-      refItems = refCache.get(w.company_id) || [];
       const [prods, ents] = await Promise.all([
         fetchAllRows("products", "warehouse_id", w.id, "source_row"),
         fetchAllRows("count_entries", "warehouse_id", w.id, "created_at")
       ]);
+      if (reqId !== openRequestId) return;
+      current = w;
+      refItems = refCache.get(w.company_id) || [];
       products = prods;
       entries = ents;
       // Load reference catalog lazily in background so opening warehouses is instant
       ensureRefItems(w.company_id).catch(() => {});
       // merge queued offline entries
       const queued = await queueAll();
+      if (reqId !== openRequestId) return;
       for (const q of queued) {
         if (q.type === "upsert_entry" && q.payload.warehouse_id === w.id) {
           const i = entries.findIndex((e) => e.id === q.payload.id);
@@ -619,6 +644,7 @@
       closeModal();
       showTab("count");
     } catch (err) {
+      if (reqId !== openRequestId) return;
       closeModal();
       toast("خطا در بازکردن انبار: " + err.message);
     }
@@ -807,6 +833,8 @@
         if (!confirm("این ثبت شمارش حذف شود؟")) return;
         const { error } = await sb.from("count_entries").delete().eq("id", eid);
         if (error) throw error;
+        await queueDel(eid).catch(() => {});
+        await updatePendingBadge().catch(() => {});
         entries = entries.filter((x) => x.id !== eid);
         renderCount();
         renderModalEntries(pid);
@@ -872,7 +900,7 @@
         <div id="tagSharedTotal"></div>
         <div id="entryList"></div>
       </section>
-      ${p.is_reference && !closed ? `<button type="button" id="deleteRefProduct" class="danger wide" style="margin-top:8px">🗑 حذف این کالا از لیست انبار</button>` : ""}
+      ${canManage() && p.is_reference && !closed ? `<button type="button" id="deleteRefProduct" class="danger wide" style="margin-top:8px">🗑 حذف این کالا از لیست انبار</button>` : ""}
     `);
 
     if ($("saveCount")) $("saveCount").onclick = guard(() => saveCount(p));
@@ -909,12 +937,24 @@
     }
     if ($("deleteRefProduct")) {
       $("deleteRefProduct").onclick = guard(async () => {
+        if (!canManage()) return toast("فقط مدیر مجاز به حذف کالا است.");
         if (!confirm("این کالای مرجع و شمارش‌های آن از انبار حذف شود؟")) return;
         const { error } = await sb.from("products").delete().eq("id", p.id);
         if (error) throw error;
         products = products.filter((x) => x.id !== p.id);
         entries = entries.filter((x) => x.product_id !== p.id);
         current.product_count = products.length;
+        const countedSet = new Set(entries.map((e) => e.product_id));
+        const total = products.length;
+        const counted = products.filter((x) => countedSet.has(x.id)).length;
+        const prevStats = statsCache.get(current.id) || {};
+        statsCache.set(current.id, {
+          ...prevStats,
+          total,
+          counted,
+          remaining: Math.max(0, total - counted),
+          percent: total ? Math.round((counted / total) * 100) : 0
+        });
         await sb.from("warehouses").update({ product_count: products.length }).eq("id", current.id);
         closeModal();
         renderCount();
@@ -1202,7 +1242,8 @@
       const stock = stockCol >= 0 ? cleanText(row[stockCol]) : "";
       if (!name && !code) continue;
       if (s.target === "reference") {
-        items.push({ company_id: s.companyId, code: code || name, name: name || code, tag, updated_at: new Date().toISOString() });
+        const refCode = en(cleanText(code));
+        items.push({ company_id: s.companyId, code: refCode || name, name: name || refCode, tag, updated_at: new Date().toISOString() });
       } else {
         items.push({
           warehouse_id: current.id,
@@ -1264,7 +1305,7 @@
     if (!s) return "";
     const n = Number(s);
     if (!Number.isFinite(n)) return "";
-    return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3)));
+    return String(Math.round(n * 1000) / 1000);
   }
 
   async function stageStockMerge(file) {
@@ -1443,7 +1484,17 @@
       }
       return obj;
     });
-    diffRows.sort((a, b) => (Number(en(a["شماره تگ"])) || 1e12) - (Number(en(b["شماره تگ"])) || 1e12));
+    diffRows.sort((a, b) => {
+      const sa = en(cleanText(a["شماره تگ"]));
+      const sbTag = en(cleanText(b["شماره تگ"]));
+      const na = sa === "" ? NaN : Number(sa);
+      const nb = sbTag === "" ? NaN : Number(sbTag);
+      const fa = Number.isFinite(na), fb = Number.isFinite(nb);
+      if (fa && fb) return na - nb;
+      if (fa) return -1;
+      if (fb) return 1;
+      return sa.localeCompare(sbTag, "fa");
+    });
     diffRows.forEach((r, i) => { r["ردیف"] = i + 1; });
     const detailRows = listEntries.map((e, idx) => {
       const p = prodMap.get(e.product_id);
@@ -1462,7 +1513,6 @@
     const wb = XLSX.utils.book_new();
     const mWs = XLSX.utils.json_to_sheet(mainRows);
     forceTextCols(mWs, [1, 2]);
-    mWs["!cols"] = [{ wch: 7 }, { wch: 22 }, { wch: 12 }, { wch: 42 }, { wch: 14 }, { wch: 11 }, { wch: 11 }, { wch: 11 }, { wch: 12 }];
     const dWs = XLSX.utils.json_to_sheet(detailRows);
     forceTextCols(dWs, [1, 2]);
     dWs["!cols"] = [{ wch: 7 }, { wch: 22 }, { wch: 12 }, { wch: 42 }, { wch: 8 }, { wch: 11 }, { wch: 18 }, { wch: 16 }, { wch: 10 }];
@@ -1551,13 +1601,14 @@
     const curP = currentPeriodObj();
     if (!curP || curP.is_closed) throw Error("یک دوره باز انتخاب کنید.");
     for (const c of companies) {
-      await sb.from("warehouses").upsert({
+      const { error } = await sb.from("warehouses").upsert({
         company_id: c.id,
         period_id: curP.id,
         name: "انبار پای کار",
         is_onsite: true,
         product_count: 0
       }, { onConflict: "company_id,period_id,name" });
+      if (error) throw error;
     }
     await refreshBootstrap();
     renderHome();
@@ -1577,7 +1628,7 @@
   function forceTextCols(ws, colIndices) {
     if (!ws || !ws["!ref"]) return;
     const range = XLSX.utils.decode_range(ws["!ref"]);
-    for (let r = range.r ? range.s.r + 1 : 1; r <= range.e.r; r++) {
+    for (let r = range.s.r + 1; r <= range.e.r; r++) {
       for (const c of colIndices) {
         const addr = XLSX.utils.encode_cell({ r, c });
         const cell = ws[addr];
@@ -1747,9 +1798,12 @@
   });
   $("resetRawBtn").onclick = guard(async () => {
     if (!current || !confirm("همه کالاها و شمارش‌های این انبار حذف شود تا فایل جدید بارگذاری کنید؟")) return;
-    await sb.from("products").delete().eq("warehouse_id", current.id);
-    await sb.from("warehouses").update({ file_name: "", product_count: 0 }).eq("id", current.id);
+    const { error: delErr } = await sb.from("products").delete().eq("warehouse_id", current.id);
+    if (delErr) throw delErr;
+    const { error: updErr } = await sb.from("warehouses").update({ file_name: "", product_count: 0 }).eq("id", current.id);
+    if (updErr) throw updErr;
     current.file_name = ""; current.product_count = 0; products = []; entries = [];
+    statsCache.set(current.id, { total: 0, counted: 0, remaining: 0, percent: 0, counters: [] });
     renderFiles(); renderWarehouseHeader();
     toast("فایل خام حذف شد؛ می‌توانید فایل جدید وارد کنید.", "ok");
   });
@@ -1775,6 +1829,8 @@
   $("logout").onclick = () => {
     profile = null;
     current = null;
+    products = [];
+    entries = [];
     localStorage.removeItem(SESSION_KEY);
     $("workspace").hidden = true;
     $("login").hidden = false;

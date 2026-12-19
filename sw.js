@@ -1,5 +1,5 @@
-const CACHE_VERSION = "v2.2.10";
-const STATIC_CACHE = "anbarshomar2-static-v1";
+const CACHE_VERSION = "v2.2.11";
+const STATIC_CACHE = "anbarshomar2-static-" + CACHE_VERSION;
 const SHELL_CACHE = "anbarshomar2-shell-" + CACHE_VERSION;
 
 const STATIC_ASSETS = [
@@ -14,8 +14,8 @@ const STATIC_ASSETS = [
 const SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=2.2.10",
-  "./app.js?v=2.2.10"
+  "./style.css?v=2.2.11",
+  "./app.js?v=2.2.11"
 ];
 
 self.addEventListener("install", (event) => {
@@ -72,7 +72,7 @@ self.addEventListener("fetch", (event) => {
     caches.match(event.request).then((cached) => {
       const network = fetch(event.request)
         .then((resp) => {
-          if (resp && resp.status === 200) {
+          if (resp && resp.status === 200 && resp.type === "basic") {
             const copy = resp.clone();
             caches.open(SHELL_CACHE).then((c) => c.put(event.request, copy));
           }
