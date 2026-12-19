@@ -808,7 +808,7 @@
           : tot === null
           ? "شمارش نشده"
           : "جمع نوبت " + fmt(round) + ": " + fmt(tot / 1000);
-        return `<button type="button" class="product" data-pick-all="${esc(p.id)}"><div><h3>${esc(p.name)}</h3><div class="meta"><span>تگ: <code>${esc(p.tag || "—")}</code></span><span>کد: <code>${esc(p.code || "—")}</code></span>${p.system_stock !== "" ? `<span>سیستم: <code>${esc(p.system_stock)}</code></span>` : ""}</div><span class="count-badge ${badgeCls}">${badgeTxt}</span></div><span class="arrow" aria-hidden="true">${uiIcon("arrow")}</span></button>`;
+        return `<button type="button" class="product stats-prod-row" data-pick-all="${esc(p.id)}"><div class="stats-prod-body"><div class="stats-prod-meta"><span>تگ: <code>${esc(p.tag || "—")}</code></span><span>کد: <code>${esc(p.code || "—")}</code></span>${p.system_stock !== "" ? `<span>سیستم: <code>${esc(p.system_stock)}</code></span>` : ""}</div><h3 class="stats-prod-name">${esc(p.name)}</h3><span class="count-badge ${badgeCls}">${badgeTxt}</span></div><span class="arrow stats-prod-arrow" aria-hidden="true">${uiIcon("arrow")}</span></button>`;
       }).join("") || '<p class="empty">کالایی با این فیلتر پیدا نشد.</p>';
       if (list.length > 250) $("allProdList").insertAdjacentHTML("beforeend", `<p class="hint">نمایش ۲۵۰ قلم اول از ${fmt(list.length)}؛ برای بقیه فیلتر کنید.</p>`);
       $("allProdList").querySelectorAll("[data-pick-all]").forEach((btn) => {
@@ -1993,7 +1993,7 @@
         const badge = info
           ? `<span class="count-badge match">شمارش‌شده · ${fmt(info.count)} ثبت · جمع: ${fmt(info.totalMilli / 1000)}</span>`
           : `<span class="count-badge uncounted">شمارش‌نشده</span>`;
-        return `<button type="button" class="product stats-prod-row" data-stats-pid="${esc(p.id)}"><div><h3>${esc(p.name)}</h3><div class="meta"><span>تگ: <code>${esc(p.tag || "—")}</code></span><span>کد: <code>${esc(p.code || "—")}</code></span></div>${badge}</div><span class="arrow" aria-hidden="true">${uiIcon("arrow")}</span></button>`;
+        return `<button type="button" class="product stats-prod-row" data-stats-pid="${esc(p.id)}"><div class="stats-prod-body"><div class="stats-prod-meta"><span>تگ: <code>${esc(p.tag || "—")}</code></span><span>کد: <code>${esc(p.code || "—")}</code></span></div><h3 class="stats-prod-name">${esc(p.name)}</h3>${badge}</div><span class="arrow stats-prod-arrow" aria-hidden="true">${uiIcon("arrow")}</span></button>`;
       }).join("") + (shown.length > 300 ? `<p class="hint">نمایش ۳۰۰ قلم اول از ${fmt(shown.length)}؛ برای بقیه فیلتر کنید.</p>` : "");
 
       listEl.querySelectorAll("[data-stats-pid]").forEach((rowBtn) => {

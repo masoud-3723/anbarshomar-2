@@ -857,19 +857,98 @@ dialog.open:not([open]){display:block}dialog.open{position:fixed;inset:0;margin:
 .kpi-card.kpi-btn.is-active b {
   color: var(--brand-primary, #0b6e74);
 }
-.stats-item-list {
-  max-height: 44vh;
-  max-height: 44dvh;
-  overflow-y: auto;
+.dialog-top {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-left: 2px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.dialog-top #modalTitle {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+}
+.dialog-top #closeModal {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.stats-item-list,
+#allProdList {
+  display: block !important;
+  max-height: 46vh;
+  max-height: 46dvh;
+  overflow-y: auto;
+  padding: 4px 2px;
   -webkit-overflow-scrolling: touch;
 }
-.stats-prod-row {
-  text-align: right;
+.product.stats-prod-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  width: 100% !important;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+  height: auto !important;
+  min-height: fit-content !important;
+  overflow: visible !important;
+  padding: 12px 14px !important;
+  margin: 0 0 8px 0 !important;
+  box-sizing: border-box !important;
+  text-align: right !important;
   touch-action: manipulation;
+}
+.product.stats-prod-row:last-child {
+  margin-bottom: 0 !important;
+}
+.stats-prod-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: right;
+}
+.stats-prod-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--muted, #5c7280);
+  line-height: 1.4;
+  word-break: break-word;
+}
+.stats-prod-meta code {
+  font-size: 11.5px;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.product.stats-prod-row .stats-prod-name {
+  margin: 0 !important;
+  font-size: 13.5px !important;
+  font-weight: 700 !important;
+  line-height: 1.5 !important;
+  white-space: normal !important;
+  word-break: break-word !important;
+  overflow: visible !important;
+}
+.product.stats-prod-row .count-badge {
+  position: static !important;
+  display: inline-flex !important;
+  align-items: center;
+  align-self: flex-start !important;
+  width: fit-content !important;
+  max-width: 100%;
+  margin: 0 !important;
+  padding: 3px 9px !important;
+  font-size: 11.5px !important;
+  line-height: 1.4 !important;
+  border-radius: 999px !important;
+  white-space: nowrap;
+}
+.stats-prod-arrow {
+  flex-shrink: 0 !important;
 }
 #statsFilterInput {
   font-size: max(16px, 1em);
