@@ -830,3 +830,48 @@ dialog.open:not([open]){display:block}dialog.open{position:fixed;inset:0;margin:
   font-size: max(16px, 1em);
   touch-action: manipulation;
 }
+
+/* v2.2.13: Clickable live stats KPI buttons & filtered product list */
+.kpi-card.kpi-btn {
+  width: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  font-family: inherit;
+}
+.kpi-card.kpi-btn:hover {
+  border-color: var(--brand-primary, #0b6e74);
+}
+.kpi-card.kpi-btn:active {
+  transform: scale(0.97);
+}
+.kpi-card.kpi-btn.is-active {
+  border: 2px solid var(--brand-primary, #0b6e74);
+  box-shadow: 0 4px 14px rgba(11, 110, 116, 0.16);
+}
+.kpi-card.kpi-btn.is-active b {
+  color: var(--brand-primary, #0b6e74);
+}
+.stats-item-list {
+  max-height: 44vh;
+  max-height: 44dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+.stats-prod-row {
+  text-align: right;
+  touch-action: manipulation;
+}
+#statsFilterInput {
+  font-size: max(16px, 1em);
+  touch-action: manipulation;
+}

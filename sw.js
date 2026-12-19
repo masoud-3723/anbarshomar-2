@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v2.2.12";
+const CACHE_VERSION = "v2.2.13";
 const STATIC_CACHE = "anbarshomar2-static-" + CACHE_VERSION;
 const SHELL_CACHE = "anbarshomar2-shell-" + CACHE_VERSION;
 
@@ -14,8 +14,8 @@ const STATIC_ASSETS = [
 const SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=2.2.12",
-  "./app.js?v=2.2.12"
+  "./style.css?v=2.2.13",
+  "./app.js?v=2.2.13"
 ];
 
 self.addEventListener("install", (event) => {

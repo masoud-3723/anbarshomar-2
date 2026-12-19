@@ -1895,20 +1895,135 @@
     });
   }
 
+  let statsModalReqId = 0;
+  function compareTagNumeric(a, b) {
+    const sa = en(cleanText(a?.tag ?? ""));
+    const sbTag = en(cleanText(b?.tag ?? ""));
+    const na = sa === "" ? NaN : Number(sa);
+    const nb = sbTag === "" ? NaN : Number(sbTag);
+    const fa = Number.isFinite(na), fb = Number.isFinite(nb);
+    if (fa && fb && na !== nb) return na - nb;
+    if (fa && !fb) return -1;
+    if (!fa && fb) return 1;
+    return String(a?.name || "").localeCompare(String(b?.name || ""), "fa");
+  }
   async function openWhStatsModal(whId) {
+    const reqId = ++statsModalReqId;
     const w = warehouses.find((x) => x.id === whId);
     modal("آمار زنده: " + (w?.name || ""), '<p class="hint">در حال محاسبه آمار از دیتابیس…</p>');
     const st = await fetchWhStats(whId);
+    if (reqId !== statsModalReqId) return;
     const counters = Array.isArray(st.counters) ? st.counters : [];
     modal("آمار زنده: " + (w?.name || ""), `
       <div class="kpi-grid" style="margin:0 0 12px">
-        <div class="kpi-card"><b>${fmt(st.total)}</b><span>کل اقلام</span></div>
-        <div class="kpi-card"><b>${fmt(st.counted)}</b><span>شمارش‌شده</span></div>
-        <div class="kpi-card"><b>${fmt(st.remaining)}</b><span>باقی‌مانده</span></div>
+        <button type="button" class="kpi-card kpi-btn" data-stats-filter="all"><b>${fmt(st.total)}</b><span>کل اقلام</span></button>
+        <button type="button" class="kpi-card kpi-btn" data-stats-filter="counted"><b>${fmt(st.counted)}</b><span>شمارش‌شده</span></button>
+        <button type="button" class="kpi-card kpi-btn" data-stats-filter="remaining"><b>${fmt(st.remaining)}</b><span>باقی‌مانده</span></button>
+      </div>
+      <div id="statsListPanel" hidden style="margin:0 0 14px">
+        <div class="row" style="margin-bottom:6px;gap:8px">
+          <strong id="statsListTitle" style="font-size:14px"></strong>
+          <small id="statsListCount" class="hint"></small>
+        </div>
+        <input id="statsFilterInput" type="search" placeholder="جستجوی سریع با تگ، کد یا نام کالا…" autocomplete="off" style="margin-bottom:8px">
+        <div id="statsItemList" class="stats-item-list"></div>
       </div>
       <h3 style="margin:10px 0 6px;font-size:15px">عملکرد شمارشگران</h3>
       ${counters.length ? counters.map((c) => `<div class="entry"><div class="row"><strong>${esc(c.name || "نامشخص")}</strong><span>${fmt(c.items)} قلم · ${fmt(c.entries)} ثبت</span></div></div>`).join("") : '<p class="hint">هنوز شمارشی ثبت نشده است.</p>'}
     `);
+
+    let cachedProds = null;
+    let cachedEntryMap = null;
+    let activeFilter = null;
+    const panel = $("statsListPanel");
+    const listEl = $("statsItemList");
+    const titleEl = $("statsListTitle");
+    const countEl = $("statsListCount");
+    const filterInput = $("statsFilterInput");
+    const btns = Array.from($("modalBody").querySelectorAll("[data-stats-filter]"));
+
+    const ensureData = async () => {
+      if (cachedProds && cachedEntryMap) return true;
+      panel.hidden = false;
+      listEl.innerHTML = '<p class="hint">در حال دریافت لیست کامل اقلام انبار…</p>';
+      const [prods, ents] = await Promise.all([
+        fetchAllRows("products", "warehouse_id", whId, "source_row"),
+        fetchAllRows("count_entries", "warehouse_id", whId, "created_at")
+      ]);
+      if (reqId !== statsModalReqId) return false;
+      const map = new Map();
+      for (const e of ents) {
+        const cur = map.get(e.product_id) || { count: 0, totalMilli: 0 };
+        cur.count += 1;
+        cur.totalMilli += Number(e.qty_milli || 0);
+        map.set(e.product_id, cur);
+      }
+      cachedProds = prods.slice().sort(compareTagNumeric);
+      cachedEntryMap = map;
+      return true;
+    };
+
+    const renderFilteredList = () => {
+      if (!cachedProds || !cachedEntryMap || !activeFilter) return;
+      const baseList = cachedProds.filter((p) => {
+        const has = cachedEntryMap.has(p.id);
+        if (activeFilter === "counted") return has;
+        if (activeFilter === "remaining") return !has;
+        return true;
+      });
+      const rawQ = (filterInput?.value || "").trim();
+      const nq = norm(rawQ);
+      const iq = ident(rawQ);
+      const shown = !nq
+        ? baseList
+        : baseList.filter((p) => norm(p.name).includes(nq) || ident(p.code).includes(iq) || ident(p.tag).includes(iq));
+
+      const labels = { all: "کل اقلام", counted: "اقلام شمارش‌شده", remaining: "اقلام باقی‌مانده" };
+      titleEl.textContent = labels[activeFilter] || "";
+      countEl.textContent = rawQ
+        ? `نمایش ${fmt(shown.length)} از ${fmt(baseList.length)} قلم`
+        : `${fmt(baseList.length)} قلم`;
+
+      if (!shown.length) {
+        listEl.innerHTML = '<p class="empty">موردی با این فیلتر پیدا نشد.</p>';
+        return;
+      }
+      listEl.innerHTML = shown.slice(0, 300).map((p) => {
+        const info = cachedEntryMap.get(p.id);
+        const badge = info
+          ? `<span class="count-badge match">شمارش‌شده · ${fmt(info.count)} ثبت · جمع: ${fmt(info.totalMilli / 1000)}</span>`
+          : `<span class="count-badge uncounted">شمارش‌نشده</span>`;
+        return `<button type="button" class="product stats-prod-row" data-stats-pid="${esc(p.id)}"><div><h3>${esc(p.name)}</h3><div class="meta"><span>تگ: <code>${esc(p.tag || "—")}</code></span><span>کد: <code>${esc(p.code || "—")}</code></span></div>${badge}</div><span class="arrow" aria-hidden="true">${uiIcon("arrow")}</span></button>`;
+      }).join("") + (shown.length > 300 ? `<p class="hint">نمایش ۳۰۰ قلم اول از ${fmt(shown.length)}؛ برای بقیه فیلتر کنید.</p>` : "");
+
+      listEl.querySelectorAll("[data-stats-pid]").forEach((rowBtn) => {
+        rowBtn.onclick = guard(async () => {
+          const pid = rowBtn.dataset.statsPid;
+          if (current && String(current.id) === String(whId)) {
+            countModal(pid);
+            return;
+          }
+          if (!w) return;
+          await openWarehouse(w);
+          if (current && String(current.id) === String(whId)) {
+            countModal(pid);
+          }
+        });
+      });
+    };
+
+    filterInput.oninput = renderFilteredList;
+    btns.forEach((btn) => {
+      btn.onclick = guard(async () => {
+        const filter = btn.dataset.statsFilter;
+        btns.forEach((b) => b.classList.toggle("is-active", b === btn));
+        activeFilter = filter;
+        panel.hidden = false;
+        const ok = await ensureData();
+        if (!ok) return;
+        renderFilteredList();
+      });
+    });
   }
 
   function openBroadcastModal() {
