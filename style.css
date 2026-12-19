@@ -756,3 +756,77 @@ body[data-brand="sepid"] #toast {
 }
 
 dialog.open:not([open]){display:block}dialog.open{position:fixed;inset:0;margin:auto;z-index:1000;max-height:90vh;max-height:90dvh;overflow:auto}
+
+/* v2.2.12: Fast anti-zoom calculator & touch ergonomics */
+.calc-wrap, .calc, .calc button, #calcToggle, #useCalc, .calc-display, .calc-screen, .calc-preview {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.calc-display {
+  background: #f3f7fb;
+  border: 1px solid #d5e2eb;
+  border-radius: 14px;
+  padding: 10px 14px;
+  text-align: left;
+  direction: ltr;
+}
+.calc-display .calc-screen {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  min-height: 28px;
+  word-break: break-all;
+  color: #173445;
+}
+.calc-preview {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0b6e74;
+  min-height: 22px;
+  margin-top: 2px;
+  text-align: left;
+}
+.calc-preview.is-error {
+  color: #b42318;
+  font-size: 13px;
+  font-weight: 700;
+}
+.calc {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  direction: ltr;
+  margin-top: 10px;
+}
+.calc button {
+  min-height: 50px;
+  font-size: 20px;
+  font-weight: 700;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.calc button.calc-op {
+  background: #e1eff5;
+  color: #134a63;
+  font-size: 22px;
+}
+.calc button.calc-eq {
+  background: #0b6e74;
+  color: #fff;
+}
+.calc button.calc-clr {
+  background: #fdecec;
+  color: #a61b1b;
+}
+.calc button:active {
+  transform: scale(0.96);
+}
+#search, #quantity, input[inputmode="decimal"] {
+  font-size: max(16px, 1em);
+  touch-action: manipulation;
+}

@@ -124,18 +124,82 @@
     const n = Math.round(num * 1000);
     return Number.isSafeInteger(n) ? n : null;
   }
+  function normalizeCalcExpr(expr) {
+    return en(cleanText(expr))
+      .replace(/[×xX]/g, "*")
+      .replace(/[÷]/g, "/")
+      .replace(/[−–—]/g, "-")
+      .replace(/٫/g, ".")
+      .replace(/٬/g, "")
+      .replace(/\s+/g, "");
+  }
+  function evalCalcTokens(s) {
+    let i = 0;
+    const peek = () => s[i];
+    const parseExpr = () => {
+      let val = parseTerm();
+      while (peek() === "+" || peek() === "-") {
+        const op = s[i++];
+        const rhs = parseTerm();
+        val = op === "+" ? val + rhs : val - rhs;
+      }
+      return val;
+    };
+    const parseTerm = () => {
+      let val = parseFactor();
+      while (peek() === "*" || peek() === "/") {
+        const op = s[i++];
+        const rhs = parseFactor();
+        if (op === "/") {
+          if (rhs === 0) throw Error("تقسیم بر صفر مجاز نیست.");
+          val = val / rhs;
+        } else {
+          val = val * rhs;
+        }
+      }
+      return val;
+    };
+    const parseFactor = () => {
+      if (peek() === "+") { i++; return parseFactor(); }
+      if (peek() === "-") { i++; return -parseFactor(); }
+      if (peek() === "(") {
+        i++;
+        const val = parseExpr();
+        if (peek() !== ")") throw Error("پرانتز بسته نشده است.");
+        i++;
+        return val;
+      }
+      const m = /^\d*(?:\.\d+)?/.exec(s.slice(i));
+      if (!m || !m[0] || m[0] === ".") throw Error("عبارت ماشین‌حساب کامل نیست.");
+      i += m[0].length;
+      const num = Number(m[0]);
+      if (!Number.isFinite(num)) throw Error("عدد نامعتبر است.");
+      return num;
+    };
+    const res = parseExpr();
+    if (i !== s.length) throw Error("عبارت ماشین‌حساب کامل نیست.");
+    if (!Number.isFinite(res)) throw Error("حاصل نامعتبر است.");
+    return res;
+  }
   function arithmetic(expr) {
-    const s = en(expr).replace(/\s/g, "");
-    if (!/^\d+(?:\.\d+)?(?:[+*/-]\d+(?:\.\d+)?)*$/.test(s)) throw Error("عبارت ماشین‌حساب کامل نیست.");
-    const p = s.match(/\d+(?:\.\d+)?|[+*/-]/g).map((x) => (/^\d/.test(x) ? Number(x) : x));
-    for (let i = 1; i < p.length - 1;) {
-      if (p[i] === "*" || p[i] === "/") { p.splice(i - 1, 3, p[i] === "*" ? p[i - 1] * p[i + 1] : p[i - 1] / p[i + 1]); i = 1; }
-      else i += 2;
-    }
-    let n = p[0];
-    for (let i = 1; i < p.length; i += 2) n = p[i] === "+" ? n + p[i + 1] : n - p[i + 1];
+    const s = normalizeCalcExpr(expr);
+    if (!s) throw Error("عبارت خالی است.");
+    if (!/^[\d.+\-*/()]+$/.test(s)) throw Error("عبارت ماشین‌حساب نامعتبر است.");
+    const n = evalCalcTokens(s);
     if (!Number.isFinite(n) || n < 0) throw Error("حاصل باید معتبر و غیرمنفی باشد.");
-    return n;
+    return Math.round(n * 1000) / 1000;
+  }
+  function calcPreviewValue(expr) {
+    const s = normalizeCalcExpr(expr);
+    if (!s || s === "0") return { ok: true, value: s === "0" ? 0 : null };
+    try {
+      const n = evalCalcTokens(s);
+      if (!Number.isFinite(n)) return { ok: false, error: "حاصل نامعتبر است." };
+      return { ok: true, value: Math.round(n * 1000) / 1000 };
+    } catch (er) {
+      if (String(er?.message || "").includes("صفر")) return { ok: false, error: er.message };
+      return { ok: true, value: null };
+    }
   }
 
   function uiIcon(kind) {
@@ -834,7 +898,7 @@
         const { error } = await sb.from("count_entries").delete().eq("id", eid);
         if (error) throw error;
         await queueDel(eid).catch(() => {});
-        await updatePendingBadge().catch(() => {});
+        await refreshPending().catch(() => {});
         entries = entries.filter((x) => x.id !== eid);
         renderCount();
         renderModalEntries(pid);
@@ -889,10 +953,13 @@
           <button id="saveCount" type="button" class="primary" style="flex:2;min-height:48px">ثبت شمارش</button>
           <button id="calcToggle" type="button" class="secondary" style="flex:1;min-height:48px">ماشین‌حساب</button>
         </div>
-        <div id="calculator" hidden style="margin-top:8px">
-          <div class="calc-screen" id="calcScreen">0</div>
-          <div class="calc">${["7","8","9","/","4","5","6","*","1","2","3","-","C","0",".","+","=","←"].map((x) => `<button type="button" data-calc="${x}">${x}</button>`).join("")}</div>
-          <button id="useCalc" type="button" class="secondary wide">انتقال به تعداد</button>
+        <div id="calculator" class="calc-wrap" hidden style="margin-top:8px">
+          <div class="calc-display">
+            <div class="calc-screen" id="calcScreen" dir="ltr">0</div>
+            <div class="calc-preview" id="calcPreview" dir="ltr">= 0</div>
+          </div>
+          <div class="calc">${["(",")","←","C","7","8","9","÷","4","5","6","×","1","2","3","-","0",".","=","+"].map((x) => `<button type="button" data-calc="${x}" class="${["÷","×","-","+"].includes(x) ? "calc-op" : x === "=" ? "calc-eq" : x === "C" ? "calc-clr" : ""}">${x}</button>`).join("")}</div>
+          <button id="useCalc" type="button" class="secondary wide" style="margin-top:8px">انتقال به تعداد</button>
         </div>
       `}
       <section class="tag-history" style="margin-top:12px">
@@ -910,20 +977,107 @@
       setTimeout(() => { try { $("quantity")?.focus({ preventScroll: true }); } catch {} }, 60);
     }
     if ($("calcToggle")) {
-      $("calcToggle").onclick = () => { $("calculator").hidden = !$("calculator").hidden; };
-      $("calculator").querySelectorAll("[data-calc]").forEach((btn) => {
-        btn.onclick = () => {
-          const k = btn.dataset.calc, sc = $("calcScreen");
-          if (k === "C") sc.textContent = "0";
-          else if (k === "←") sc.textContent = sc.textContent.length > 1 ? sc.textContent.slice(0, -1) : "0";
-          else if (k === "=") { try { sc.textContent = String(Math.round(arithmetic(sc.textContent) * 1000) / 1000); } catch (er) { toast(er.message); } }
-          else sc.textContent = sc.textContent === "0" && /\d/.test(k) ? k : sc.textContent + k;
-        };
+      const calcEl = $("calculator");
+      const sc = $("calcScreen");
+      const pv = $("calcPreview");
+      let calcExpr = "0";
+      let calcHasError = false;
+      const syncCalcUI = () => {
+        sc.textContent = calcExpr || "0";
+        if (calcHasError) return;
+        const pRes = calcPreviewValue(calcExpr);
+        if (!pRes.ok) {
+          pv.textContent = pRes.error;
+          pv.classList.add("is-error");
+        } else {
+          pv.classList.remove("is-error");
+          pv.textContent = pRes.value === null ? "" : "= " + String(pRes.value);
+        }
+      };
+      const showCalcError = (msg) => {
+        calcHasError = true;
+        pv.textContent = msg;
+        pv.classList.add("is-error");
+      };
+      const clearCalcError = () => {
+        if (calcHasError) {
+          calcHasError = false;
+          calcExpr = "0";
+          pv.classList.remove("is-error");
+        }
+      };
+      $("calcToggle").onclick = () => {
+        calcEl.hidden = !calcEl.hidden;
+        if (!calcEl.hidden) syncCalcUI();
+      };
+      calcEl.addEventListener("dblclick", (e) => { e.preventDefault(); });
+      calcEl.querySelectorAll("[data-calc]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const k = btn.dataset.calc;
+          if (k === "C") {
+            calcExpr = "0";
+            calcHasError = false;
+            pv.classList.remove("is-error");
+            syncCalcUI();
+            return;
+          }
+          if (k === "←") {
+            if (calcHasError) {
+              calcExpr = "0";
+              calcHasError = false;
+              pv.classList.remove("is-error");
+            } else {
+              calcExpr = calcExpr.length > 1 ? calcExpr.slice(0, -1) : "0";
+            }
+            syncCalcUI();
+            return;
+          }
+          if (k === "=") {
+            try {
+              const val = arithmetic(calcExpr);
+              calcExpr = String(val);
+              calcHasError = false;
+              pv.classList.remove("is-error");
+              syncCalcUI();
+            } catch (er) {
+              showCalcError(er?.message || "عبارت نامعتبر است.");
+            }
+            return;
+          }
+          clearCalcError();
+          const ch = en(k);
+          const isOp = ["+", "-", "×", "÷"].includes(ch);
+          if (ch === ".") {
+            const lastNum = calcExpr.split(/[+\-×÷()]/).pop() || "";
+            if (lastNum.includes(".")) return;
+            calcExpr = (!lastNum && (calcExpr === "0" || /[+\-×÷(]$/.test(calcExpr)))
+              ? (calcExpr === "0" ? "0." : calcExpr + "0.")
+              : calcExpr + ".";
+          } else if (isOp) {
+            if (/[+\-×÷]$/.test(calcExpr)) calcExpr = calcExpr.slice(0, -1) + ch;
+            else calcExpr += ch;
+          } else if (ch === "(") {
+            calcExpr = calcExpr === "0" ? "(" : calcExpr + "(";
+          } else if (ch === ")") {
+            calcExpr = calcExpr === "0" ? ")" : calcExpr + ")";
+          } else {
+            calcExpr = calcExpr === "0" ? ch : calcExpr + ch;
+          }
+          syncCalcUI();
+        });
       });
       $("useCalc").onclick = guard(() => {
-        $("quantity").value = String(Math.round(arithmetic($("calcScreen").textContent) * 1000) / 1000);
-        $("calculator").hidden = true;
-        updateStockMatchBox(pid);
+        try {
+          const val = arithmetic(calcExpr);
+          $("quantity").value = String(val);
+          calcEl.hidden = true;
+          calcHasError = false;
+          pv.classList.remove("is-error");
+          updateStockMatchBox(pid);
+        } catch (er) {
+          showCalcError(er?.message || "عبارت نامعتبر است.");
+          throw er;
+        }
       });
     }
     if ($("refreshTagHistory")) {
@@ -1009,6 +1163,18 @@
         await refreshPending();
         toast("آفلاین روی گوشی ذخیره شد.", "ok");
       }
+      // Fast tag-by-tag flow: close modal, clear search, refresh list, softly focus search
+      closeModal();
+      if ($("search")) $("search").value = "";
+      renderCount();
+      setTimeout(() => {
+        try {
+          const sEl = $("search");
+          if (sEl && !$("modal").open && !$("modal").classList.contains("open")) {
+            sEl.focus({ preventScroll: true });
+          }
+        } catch {}
+      }, 80);
     } finally {
       busy = false;
       if ($("saveCount")) $("saveCount").disabled = false;
