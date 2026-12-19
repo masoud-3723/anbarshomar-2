@@ -1630,7 +1630,10 @@
         "وضعیت": status,
         "منبع": p.is_reference ? "مرجع/دستی" : "فایل انبار"
       };
-      if (status === "اضافه (+)" || status === "کسری (-)") {
+      if (status === "اضافه (+)" || status === "کسری (-)" || status === "شمارش نشده") {
+        const diffFinal = status === "شمارش نشده"
+          ? (sysMilli !== null ? Number((-sysMilli / 1000).toFixed(3)) : "")
+          : lastDiff;
         diffRows.push({
           "ردیف": diffRows.length + 1,
           "کد کالا": obj["کد کالا"],
@@ -1644,7 +1647,7 @@
           "شمارش سوم": obj["شمارش سوم"],
           "مغایرت ش۳": calcDiff(sysMilli, h3, m3),
           "آخرین شمارش": lastVal,
-          "مغایرت نهایی": lastDiff,
+          "مغایرت نهایی": diffFinal,
           "نوع مغایرت": status
         });
       }
@@ -1684,7 +1687,7 @@
     dWs["!cols"] = [{ wch: 7 }, { wch: 22 }, { wch: 12 }, { wch: 42 }, { wch: 8 }, { wch: 11 }, { wch: 18 }, { wch: 16 }, { wch: 10 }];
     const compName = companyById(current.company_id)?.name || "company";
     mWs["!cols"] = [{ wch: 7 }, { wch: 22 }, { wch: 12 }, { wch: 42 }, { wch: 14 }, { wch: 11 }, { wch: 11 }, { wch: 11 }, { wch: 13 }, { wch: 14 }, { wch: 18 }, { wch: 12 }];
-    const diffSheetData = diffRows.length ? diffRows : [{ "پیام": "هیچ کالای مغایرت‌داری در این انبار ثبت نشده است." }];
+    const diffSheetData = diffRows.length ? diffRows : [{ "پیام": "هیچ کالای مغایرت‌دار یا شمارش‌نشده‌ای در این انبار وجود ندارد." }];
     const diffWs = XLSX.utils.json_to_sheet(diffSheetData);
     if (diffRows.length) {
       forceTextCols(diffWs, [1, 2]);
