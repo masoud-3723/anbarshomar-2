@@ -1220,14 +1220,7 @@
   // --- Reference / Manual Add ---
   function additionMenu() {
     if (!current) return;
-    modal("افزودن کالا", `
-      <div class="round-pick-grid">
-        <button type="button" class="round-pick-btn r1" id="pickRefMenu"><span>انتخاب از فهرست مرجع شرکت</span><small>${fmt(refItems.length || refCounts.get(current.company_id) || 0)} قلم کالا</small></button>
-        <button type="button" class="round-pick-btn" id="pickManualMenu"><span>ثبت کالای دستی خارج از فایل</span><small>نام، کد و تگ اختیاری</small></button>
-      </div>
-    `);
-    $("pickRefMenu").onclick = openReferenceList;
-    $("pickManualMenu").onclick = openManualAddModal;
+    openReferenceList();
   }
 
   function openReferenceList() {
